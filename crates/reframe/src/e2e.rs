@@ -63,6 +63,8 @@ fn accept(listener: &TcpListener, sender: &UnboundedSender<Command>) {
     for stream in listener.incoming().flatten() {
         let sender = sender.clone();
         let _ = thread::Builder::new().name("reframe-e2e-client".into()).spawn(move || {
+            // Answers are short and awaited: sent at once, not held back for more to come.
+            let _ = stream.set_nodelay(true);
             let Ok(mut out) = stream.try_clone() else { return };
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { break };
@@ -78,7 +80,9 @@ fn accept(listener: &TcpListener, sender: &UnboundedSender<Command>) {
                     }
                     Err(error) => json!({ "error": format!("not JSON: {error}") }),
                 };
-                if writeln!(out, "{answer}").is_err() {
+                // In one piece: the line's end sent on its own waits for the peer's acknowledgement
+                // (40 ms on Linux).
+                if out.write_all(format!("{answer}\n").as_bytes()).is_err() {
                     break;
                 }
             }
@@ -520,6 +524,12 @@ fn run(controller: &Entity<Controller>, command: &Value, cx: &mut App) -> Value 
             let side = |name: &str| px(command.get(name).and_then(Value::as_f64).unwrap_or(800.0) as f32);
             window.resize(size(side("width"), side("height")));
             json!({ "ok": true })
+        }),
+        // Has the first window draw a frame, changed or not, and says how many it has drawn so
+        // far: with one more, all that happened before this is on screen.
+        Some("frame") => in_window(controller, text("window"), cx, |shell, window, cx| {
+            window.refresh();
+            json!({ "frames": shell.read(cx).drawn() })
         }),
         // What the first window shows beyond its layout.
         Some("window") => in_window(controller, text("window"), cx, |shell, window, cx| {

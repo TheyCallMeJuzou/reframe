@@ -23,15 +23,25 @@ pub fn node() -> String {
     text.lines().next().expect("node is not on the PATH").trim().to_owned()
 }
 
+/// How long [`next_frame`] waits for a window to stop drawing.
+const REST: Duration = Duration::from_secs(1);
+
 /// Waits until the first window has drawn what the last event changed (and so listens to the
-/// next one, as a user who sees it would): until it stops drawing.
+/// next one, as a user who sees it would): a frame it is asked for, and then, when that frame
+/// set off more, until it stops drawing. A window with a blinking cursor never stops, and on a
+/// busy machine no look may fall between two of its frames: after [`REST`] it is taken as it is.
 pub fn next_frame(app: &mut App) {
     let frames = |app: &mut App| app.cmd(json!({ "cmd": "window" }))["frames"].as_u64().unwrap();
-    wait_for("the window to come to rest", || {
+    let asked = app.cmd(json!({ "cmd": "frame" }))["frames"].as_u64().unwrap();
+    wait_for("the window to draw", || (frames(app) > asked).then_some(()));
+    let patience = Instant::now() + REST;
+    while Instant::now() < patience {
         let before = frames(app);
         std::thread::sleep(Duration::from_millis(120));
-        (frames(app) == before).then_some(())
-    });
+        if frames(app) == before {
+            break;
+        }
+    }
 }
 
 pub fn wait_for<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
@@ -121,6 +131,8 @@ impl Setup {
         });
         let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         stream.set_read_timeout(Some(WAIT)).unwrap();
+        // Commands are short and their answers awaited: sent at once.
+        stream.set_nodelay(true).unwrap();
         App {
             child,
             reader: BufReader::new(stream.try_clone().unwrap()),
@@ -155,7 +167,8 @@ pub struct App {
 
 impl App {
     pub fn cmd(&mut self, command: Value) -> Value {
-        writeln!(self.stream, "{command}").unwrap();
+        // In one piece (see the app's side).
+        self.stream.write_all(format!("{command}\n").as_bytes()).unwrap();
         let mut line = String::new();
         self.reader.read_line(&mut line).unwrap();
         serde_json::from_str(&line).unwrap_or_else(|_| panic!("no answer to {command}: {line:?}"))
