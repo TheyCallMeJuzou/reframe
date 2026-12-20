@@ -14,13 +14,13 @@ alacritty_terminal = "0.26.0"
 futures = "0.3.34"
 gpui-kit = "0.9.1"
 indexmap = "2.14.2"
-notify = "8.2.2"
+notify = "9.0.1"
 image = { version = "0.25.10", default-features = false, features = ["png", "bmp", "tiff"] }
 uuid = { version = "1.29.2", features = ["v4"] }
 reframe-core = { path = "../reframe-core" }
 raw-window-handle = "0.6"
-base64 = "0.22.1"
-sha2 = "0.10.9"
+base64 = "0.23.1"
+sha2 = "0.11.3"
 serde_json = { workspace = true, features = ["preserve_order"] }
 serde = { workspace = true, features = ["derive"] }
 
@@ -78,8 +78,8 @@ ureq = "3"
 embed-resource = "3.0.12"
 
 [dev-dependencies]
-base64 = "0.22.1"
-sha2 = "0.10.9"
+base64 = "0.23.1"
+sha2 = "0.11.3"
 tempfile = "3"
 # The SVG parser GPUI draws with, to check the icons.
 usvg = "0.46.0"
