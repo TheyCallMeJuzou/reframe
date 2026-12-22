@@ -359,25 +359,26 @@ fn projects_are_pinned_hidden_and_started_in_from_their_cards() {
     app.quit();
 }
 
-/// A long history comes in parts, all of it in the end.
+/// A long history comes in parts (of 250), all of it in the end. No longer than it takes for that:
+/// CI draws without a graphics card.
 #[test]
 fn a_long_history_is_read_to_its_end() {
     let setup = Setup::new();
-    let folders: Vec<String> = (0..40).map(|n| folder(&setup, &format!("project-{n}"))).collect();
-    for n in 0..2000_u64 {
-        past(&setup, &folders[(n % 40) as usize], &format!("Task {n}"), n + 1);
+    let folders: Vec<String> = (0..20).map(|n| folder(&setup, &format!("project-{n}"))).collect();
+    for n in 0..600_u64 {
+        past(&setup, &folders[(n % 20) as usize], &format!("Task {n}"), n + 1);
     }
     let mut app = setup.launch();
     let began = std::time::Instant::now();
     let view = open_view(&mut app);
-    println!("2,000 sessions read in {:?}", began.elapsed());
-    assert_eq!(view["cards"].as_array().unwrap().len(), 40);
+    println!("600 sessions read in {:?}", began.elapsed());
+    assert_eq!(view["cards"].as_array().unwrap().len(), 20);
     assert_eq!(names(&view)[0], "project-0");
     // The oldest one is found too.
-    app.cmd(json!({ "cmd": "projects_search", "text": "Task 1999" }));
+    app.cmd(json!({ "cmd": "projects_search", "text": "Task 599" }));
     let view = view_with(&mut app, "the oldest", |view| {
         view["cards"].as_array().unwrap().len() == 1
     });
-    assert_eq!(titles(&view["cards"][0]), ["Task 1999"]);
+    assert_eq!(titles(&view["cards"][0]), ["Task 599"]);
     app.quit();
 }
