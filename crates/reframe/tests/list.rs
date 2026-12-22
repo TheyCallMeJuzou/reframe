@@ -383,9 +383,11 @@ fn a_session_resumed_elsewhere_before_reframe_starts_waits_for_take_over() {
     });
     // No: it keeps waiting.
     app.cmd(json!({ "cmd": "answer", "yes": false }));
+    // (Its error stays the same all along; until the answer has arrived, asking again does nothing.)
     wait_for("it to wait again", || {
-        (app.cmd(json!({ "cmd": "sessions" }))[&id]["error"] == "runningElsewhere").then_some(())
+        (setup.log().matches("session not started").count() == 2).then_some(())
     });
+    assert_eq!(app.cmd(json!({ "cmd": "sessions" }))[&id]["error"], "runningElsewhere");
     assert!(!outside.ended(&setup));
     app.cmd(json!({ "cmd": "restart", "session": id }));
     wait_for("the question", || {
