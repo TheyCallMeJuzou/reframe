@@ -654,6 +654,20 @@ fn run(controller: &Entity<Controller>, command: &Value, cx: &mut App) -> Value 
             shell.update(cx, |shell, cx| shell.set_projects_search(value, window, cx));
             json!({ "ok": true })
         }),
+        // The Projects view's button that hides a project, or shows it again.
+        Some("project_hide") => {
+            let folder = shell_of(controller, text("window"), cx).and_then(|shell| {
+                let shell = shell.read(cx);
+                let mut cards = shell.projects_view()?.cards().into_iter();
+                let (project, _) = cards.find(|(project, _)| Some(&project.name) == text("name").as_ref())?;
+                Some(project.folder.clone())
+            });
+            let Some(folder) = folder else {
+                return json!({ "ok": false });
+            };
+            controller.update(cx, |controller, cx| controller.hide_project(&folder, flag("on"), cx));
+            json!({ "ok": true })
+        }
         // A click on a session in the Projects view, or a right-click: its menu opens.
         Some("project_click") => in_window(controller, text("window"), cx, |shell, window, cx| {
             let row = shell.read(cx).project_row_of(&text("row").unwrap_or_default());

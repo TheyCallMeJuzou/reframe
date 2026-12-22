@@ -1244,8 +1244,10 @@ impl Shell {
             MenuAction::EndGroup(group) => controller.update(cx, |controller, cx| controller.end_group(group, cx)),
             MenuAction::OpenList { refs, mode } => {
                 let window_id = self.window_id.clone();
-                if *mode == OpenMode::GroupInNewWindow {
-                    self.projects = None;
+                match mode {
+                    OpenMode::GroupInNewWindow => self.projects = None,
+                    OpenMode::Open => self.close_projects_for(refs, cx),
+                    OpenMode::Group => {}
                 }
                 controller.update(cx, |controller, cx| {
                     controller.open_sessions(&window_id, refs.clone(), *mode, None, cx);

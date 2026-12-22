@@ -2,6 +2,7 @@
 //! the view asks for it, a part of the history at a time (see `window/projects.rs`).
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -48,6 +49,27 @@ fn reach(path: &str, distro: Option<&str>, share: &str) -> String {
     }
 }
 
+/// The drives and network shares folders are on, and whether they can be reached. Each is asked
+/// once: one that is switched off takes many seconds to say so, for every file looked for on it.
+#[derive(Default)]
+struct Roots(HashMap<PathBuf, bool>);
+
+impl Roots {
+    fn reached(&mut self, folder: &str, exists: impl FnOnce(&Path) -> bool) -> bool {
+        match Path::new(folder).ancestors().last() {
+            Some(root) if root.has_root() => match self.0.get(root) {
+                Some(reached) => *reached,
+                None => {
+                    let reached = exists(root);
+                    self.0.insert(root.to_owned(), reached);
+                    reached
+                }
+            },
+            _ => true,
+        }
+    }
+}
+
 /// Looks up the projects of the list's folders that are not known yet. Blocks.
 fn look_up(list: &SessionList, known: &Places, home: &str, wsl: &WslDistros) -> HashMap<String, Place> {
     let mut places = known.lock().map(|known| known.clone()).unwrap_or_default();
@@ -56,10 +78,15 @@ fn look_up(list: &SessionList, known: &Places, home: &str, wsl: &WslDistros) -> 
         .chain(list.found.iter().map(|item| item.cwd.as_str()))
         .filter(|folder| !places.contains_key(*folder))
         .collect();
+    let mut roots = Roots::default();
     let mut running: Option<Vec<String>> = None;
     let mut found = HashMap::new();
     for folder in folders {
         let place = match parse_wsl_path(folder, Some(&wsl.share)).filter(|_| cfg!(windows)) {
+            None if !roots.reached(folder, Path::is_dir) => Place {
+                gone: true,
+                ..place_by_name(folder)
+            },
             None => find_place(folder, &[home.to_owned()], &|path| reach(path, None, &wsl.share)),
             Some(WslPath { distro, .. }) => {
                 // Looking into a distribution that does not run would start it.
@@ -146,7 +173,27 @@ fn mark(folders: &mut Vec<String>, folder: &str, on: bool) {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::reach;
+    use super::{Roots, reach};
+
+    #[test]
+    fn a_drive_or_share_is_asked_once_whether_it_is_there() {
+        let mut roots = Roots::default();
+        let mut asked = Vec::new();
+        let folders = [
+            (r"\\nas\work\shop", false),
+            (r"\\nas\work\notes\old", false),
+            (r"C:\dev\shop", true),
+            (r"C:\dev\notes", true),
+        ];
+        for (folder, there) in folders {
+            let reached = roots.reached(folder, |root| {
+                asked.push(root.to_string_lossy().into_owned());
+                there
+            });
+            assert_eq!(reached, there, "{folder}");
+        }
+        assert_eq!(asked, [r"\\nas\work\", r"C:\"]);
+    }
 
     #[test]
     fn paths_of_git_in_wsl_are_reached_from_windows() {

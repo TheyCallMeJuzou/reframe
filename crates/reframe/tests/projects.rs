@@ -173,6 +173,13 @@ fn several_are_selected_and_open_as_a_group() {
     let view = app.cmd(json!({ "cmd": "projects" }));
     assert_eq!(view["selected"].as_array().unwrap().len(), 3, "{view}");
     click(&mut app, &ids[1], "ctrl");
+    // What a search leaves out is not opened along with the rest...
+    app.cmd(json!({ "cmd": "projects_search", "text": "Task 1" }));
+    let menu = click(&mut app, &ids[0], "right");
+    assert_eq!(menu["menu"][0]["label"], "Open", "{menu}");
+    key(&mut app, "escape");
+    app.cmd(json!({ "cmd": "projects_search", "text": "" }));
+    // ... but is still selected once it shows again.
     let menu = click(&mut app, &ids[0], "right");
     assert_eq!(menu["menu"][0]["label"], "Open 2 sessions", "{menu}");
     assert_eq!(
@@ -185,6 +192,67 @@ fn several_are_selected_and_open_as_a_group() {
     });
     assert!(!started(&setup, &ids[1]));
     assert_eq!(app.state()["windows"][0]["layout"]["kind"], "group");
+    app.quit();
+}
+
+/// Escape clears a selection only if there is one to be seen.
+#[test]
+fn escape_goes_back_when_nothing_seen_is_selected() {
+    let setup = Setup::new();
+    let id = past(&setup, &folder(&setup, "shop"), "Fix the checkout", 5);
+    let mut app = setup.launch();
+    open_view(&mut app);
+    click(&mut app, &id, "ctrl");
+    key(&mut app, "escape");
+    let view = app.cmd(json!({ "cmd": "projects" }));
+    assert_eq!(view["selected"], json!([]), "{view}");
+    click(&mut app, &id, "ctrl");
+    // Hidden, it takes its selected session along.
+    app.cmd(json!({ "cmd": "project_hide", "name": "shop", "on": true }));
+    view_with(&mut app, "the card to go", |view| names(view).is_empty());
+    key(&mut app, "escape");
+    wait_closed(&mut app);
+    app.quit();
+}
+
+/// Opened from its menu, a session of another window comes up there, and this one goes back to
+/// its tiles, as after a click.
+#[test]
+fn a_session_of_another_window_is_brought_up_there() {
+    let setup = Setup::new();
+    let mut app = setup.launch();
+    let tile = app.cmd(json!({ "cmd": "new", "cwd": setup.project(), "name": "tile" }))["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    app.wait_status(&tile, "idle");
+    // One that stays: a window its last tile leaves closes.
+    let stays = app.cmd(json!({ "cmd": "new", "cwd": setup.project(), "name": "stays" }))["session"].clone();
+    app.wait_status(stays.as_str().unwrap(), "idle");
+    let main = app.state()["windows"][0]["id"].clone();
+    let second = app.cmd(json!({ "cmd": "new_window" }))["window"].clone();
+    app.cmd(json!({ "cmd": "transfer", "session": tile, "from": main, "to": second }));
+    let row = format!("app:{tile}");
+    for right in [false, true] {
+        app.cmd(json!({ "cmd": "key", "window": main, "keys": "ctrl-shift-p" }));
+        wait_for("the session's card", || {
+            let view = app.cmd(json!({ "cmd": "projects", "window": main }));
+            let sessions = view["cards"][0]["sessions"].as_array()?;
+            sessions.iter().any(|item| item["row"] == row.as_str()).then_some(())
+        });
+        let done = app.cmd(json!({ "cmd": "project_click", "window": main, "row": row, "right": right }));
+        assert_eq!(done["ok"], true, "{done}");
+        if right {
+            app.cmd(json!({ "cmd": "menu_click", "window": main, "label": "Open" }));
+        }
+        wait_for("the tiles to be back", || {
+            app.cmd(json!({ "cmd": "projects", "window": main }))
+                .is_null()
+                .then_some(())
+        });
+    }
+    let windows = app.state()["windows"].clone();
+    assert!(windows[1]["layout"].to_string().contains(&tile), "{windows}");
     app.quit();
 }
 
@@ -260,6 +328,11 @@ fn projects_are_pinned_hidden_and_started_in_from_their_cards() {
     view_with(&mut app, "shop, marked", |view| {
         names(view) == ["notes", "shop"] && view["cards"][1]["hidden"] == true
     });
+    // Shown again, it was the last hidden one; hidden once more, it goes again.
+    ui.click("button", "Show shop again");
+    view_with(&mut app, "shop, not marked", |view| view["cards"][1]["hidden"] == false);
+    ui.click("button", "Hide shop");
+    view_with(&mut app, "shop to go again", |view| names(view) == ["notes"]);
     ui.click("button", "Live only");
     view_with(&mut app, "none that run", |view| names(view).is_empty());
     ui.click("button", "Live only");

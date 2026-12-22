@@ -105,13 +105,12 @@ impl ProjectsView {
             .collect()
     }
 
-    /// The selected sessions among these.
-    fn selected_of(&self, items: &[ProjectItem]) -> Vec<ListItemRef> {
-        items
-            .iter()
-            .filter(|item| self.selected.contains(&item.row.key()))
-            .map(|item| item.row.clone())
-            .collect()
+    /// The selected sessions that can be seen: what a search leaves out is not opened along with
+    /// the rest.
+    fn chosen(&self) -> Vec<ListItemRef> {
+        let mut rows = self.visible_rows();
+        rows.retain(|row| self.selected.contains(&row.key()));
+        rows
     }
 }
 
@@ -168,13 +167,28 @@ impl Shell {
         cx.notify();
     }
 
+    /// Closes the view when these are all shown in other windows: opened, they come up there, and
+    /// no tile here takes the keyboard (which closes it else).
+    pub(super) fn close_projects_for(&mut self, rows: &[ListItemRef], cx: &mut Context<Self>) {
+        let controller = self.controller.read(cx);
+        let elsewhere = rows.iter().all(|row| match row {
+            ListItemRef::App { session_id } => controller
+                .window_of(session_id)
+                .is_some_and(|window| window.id != self.window_id),
+            _ => false,
+        });
+        if elsewhere {
+            self.close_projects(cx);
+        }
+    }
+
     /// Escape: an empty search first, then nothing selected, then back to the tiles.
     pub(super) fn escape_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = &mut self.projects else { return };
         if !view.query.is_empty() {
             return self.set_projects_search(String::new(), window, cx);
         }
-        if !view.selected.is_empty() {
+        if !view.chosen().is_empty() {
             view.selected.clear();
             return cx.notify();
         }
@@ -230,6 +244,11 @@ impl Shell {
             view.complete = true;
             view.order.fix(&projects);
         }
+        // Without hidden projects the button that shows them is gone: the next one to be hidden is
+        // to go as well.
+        if !has_more && !projects.iter().any(|project| project.hidden) {
+            view.with_hidden = false;
+        }
         view.projects = Some(projects);
         view.wsl_stopped = wsl_stopped;
         cx.notify();
@@ -252,12 +271,8 @@ impl Shell {
         view.selected.clear();
         let window_id = self.window_id.clone();
         // Shown here, the view goes with the tile taking the keyboard (or stays, if a session is
-        // not taken over after all). Shown in another window, that one comes to the front.
-        if let ListItemRef::App { session_id } = row
-            && (self.controller.read(cx).window_of(session_id)).is_some_and(|window| window.id != window_id)
-        {
-            self.close_projects(cx);
-        }
+        // not taken over after all).
+        self.close_projects_for(std::slice::from_ref(row), cx);
         self.controller
             .update(cx, |controller, cx| controller.open_session(&window_id, row, None, cx));
     }
@@ -272,12 +287,7 @@ impl Shell {
             view.selected = vec![key.clone()];
             view.anchor = Some(key);
         }
-        let refs: Vec<ListItemRef> = view
-            .projects
-            .iter()
-            .flatten()
-            .flat_map(|project| view.selected_of(&project.items))
-            .collect();
+        let refs = view.chosen();
         cx.notify();
         self.open_entries(&refs, cx)
     }
@@ -285,10 +295,11 @@ impl Shell {
     /// Opens a card's selected sessions, or else those that run, together in a new group.
     fn group_project(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(view) = &self.projects else { return };
-        let Some(project) = view.projects.iter().flatten().find(|project| project.key == key) else {
+        let shown = view.shown();
+        let Some(shown) = shown.iter().find(|shown| shown.project.key == key) else {
             return;
         };
-        let (refs, _) = to_group(view, project);
+        let (refs, _) = to_group(view, shown);
         let window_id = self.window_id.clone();
         self.controller.update(cx, |controller, cx| {
             controller.open_sessions(&window_id, refs, OpenMode::Group, None, cx);
@@ -519,7 +530,8 @@ impl Shell {
                 .hover(|style| style.text_color(rgb(theme::TEXT)))
                 .child(label)
         };
-        let expanded = view.rows.contains_key(&project.key);
+        let few = shown.items.iter().filter(|item| item.mark.is_live()).count().max(ROWS);
+        let expanded = view.rows.contains_key(&project.key) && rows > few;
         if rows < total || expanded {
             let mut links = div().flex().gap(px(12.0)).pl(px(23.0)).py(px(4.0));
             if rows < total {
@@ -551,7 +563,7 @@ impl Shell {
             card = card.child(links);
         }
 
-        let (refs, selected) = to_group(view, project);
+        let (refs, selected) = to_group(view, shown);
         let mut buttons = div()
             .flex()
             .flex_wrap()
@@ -735,14 +747,19 @@ impl Shell {
     }
 }
 
-/// What a card's group button opens: its selected sessions if there are several, or else those
+/// What a card's group button opens: its selected sessions if several can be seen, or else those
 /// that run; and whether it is the selected ones.
-fn to_group(view: &ProjectsView, project: &Project) -> (Vec<ListItemRef>, bool) {
-    let selected = view.selected_of(&project.items);
+fn to_group(view: &ProjectsView, shown: &Shown<'_>) -> (Vec<ListItemRef>, bool) {
+    let selected: Vec<ListItemRef> = shown.items[..view.rows_of(shown)]
+        .iter()
+        .filter(|item| view.selected.contains(&item.row.key()))
+        .map(|item| item.row.clone())
+        .collect();
     if selected.len() > 1 {
         return (selected, true);
     }
-    let live = project
+    let live = shown
+        .project
         .items
         .iter()
         .filter(|item| item.mark.is_live())
