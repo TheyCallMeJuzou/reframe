@@ -192,7 +192,7 @@ fn several_are_selected_and_open_as_a_group() {
 #[test]
 fn dragging_a_row_of_the_session_list_brings_the_tiles_back() {
     let setup = Setup::new();
-    past(&setup, &setup.project(), "Tidy up", 5);
+    let claude_id = past(&setup, &setup.project(), "Tidy up", 5);
     let mut app = setup.launch();
     open_view(&mut app);
     app.cmd(json!({ "cmd": "sidebar" }));
@@ -201,18 +201,30 @@ fn dragging_a_row_of_the_session_list_brings_the_tiles_back() {
         (list["found"].as_array().is_some_and(|found| found.len() == 1)).then_some(())
     });
     common::next_frame(&mut app);
-    // Somewhere below the search box is its row: pressed and moved, but not let go.
-    let taken = (100..300).step_by(10).any(|y| {
-        app.cmd(json!({ "cmd": "mouse", "type": "down", "x": 100, "y": y }));
-        app.cmd(json!({ "cmd": "mouse", "type": "move", "x": 130, "y": y, "held": true }));
+    let mouse = |app: &mut App, kind: &str, x: i32, y: i32| {
+        app.cmd(json!({ "cmd": "mouse", "type": kind, "x": x, "y": y, "held": true }));
+        common::next_frame(app);
+    };
+    // Somewhere below the search box is its row. Pressed and moved it is dragged, not clicked:
+    // the tiles are back before anything was opened.
+    let taken = (140..260).step_by(20).any(|y| {
+        mouse(&mut app, "down", 100, y);
+        mouse(&mut app, "move", 130, y);
         if window(&mut app)["dragging"].is_string() {
             return true;
         }
-        app.cmd(json!({ "cmd": "mouse", "type": "up", "x": 130, "y": y }));
+        mouse(&mut app, "up", 130, y);
+        assert_eq!(app.state()["sessions"], json!({}), "a click at {y} instead of a drag");
         false
     });
     assert!(taken, "no row was found to drag");
     wait_closed(&mut app);
+    assert_eq!(app.state()["sessions"], json!({}));
+    // Let go over the empty layout, it opens there.
+    mouse(&mut app, "move", 600, 400);
+    mouse(&mut app, "up", 600, 400);
+    wait_for("it to resume", || started(&setup, &claude_id).then_some(()));
+    assert_eq!(app.state()["windows"][0]["layout"]["kind"], "tile");
     app.quit();
 }
 

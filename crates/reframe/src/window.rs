@@ -3224,7 +3224,15 @@ impl Render for Shell {
                 .flex()
                 .when(sidebar > 0.0, |body| body.child(self.sidebar(window, cx)))
                 .child(view);
-            return self.overlays(root.child(body), window, cx);
+            // Rows of the session list can be dragged from here too: that brings the layout back.
+            let shell = cx.entity();
+            let follow = gpui_kit::canvas(
+                |_, _, _| (),
+                move |_, (), window, cx| follow_node_drag(&shell, window, cx),
+            )
+            .absolute()
+            .size_0();
+            return self.overlays(root.child(body).child(follow), window, cx);
         }
         // The layout element is there without tiles too: it says where the area is, which takes
         // a tile dropped into an empty window.
@@ -3554,40 +3562,7 @@ impl Element for LayoutElement {
         for element in elements {
             element.paint(window, cx);
         }
-        // While a tile's or group's bar is held, the pointer is followed wherever it goes, also
-        // out of the window. A press that never moves stays a click for whatever is under it.
-        if self.shell.read(cx).node_drag.is_some() {
-            let shell = self.shell.clone();
-            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture {
-                    let started = shell.update(cx, |shell, cx| {
-                        if event.pressed_button == Some(MouseButton::Left) {
-                            shell.move_node_drag(event.position, window, cx);
-                        } else {
-                            // Released where the window did not hear of it.
-                            shell.finish_node_drag(event.position, window, cx);
-                        }
-                        shell.dragged().is_some()
-                    });
-                    if started {
-                        cx.stop_propagation();
-                    }
-                }
-            });
-            let shell = self.shell.clone();
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                    let started = shell.update(cx, |shell, cx| {
-                        let started = shell.dragged().is_some();
-                        shell.finish_node_drag(event.position, window, cx);
-                        started
-                    });
-                    if started {
-                        cx.stop_propagation();
-                    }
-                }
-            });
-        }
+        follow_node_drag(&self.shell, window, cx);
         // While a separator is held, the pointer is followed wherever it goes in the window.
         if self.shell.read(cx).drag.is_some() {
             let shell = self.shell.clone();
@@ -3612,6 +3587,44 @@ impl Element for LayoutElement {
                 }
             });
         }
+    }
+}
+
+/// While a tile's or group's bar, or a row of the session list, is held, the pointer is followed
+/// wherever it goes, also out of the window. A press that never moves stays a click for whatever
+/// is under it. Called while painting, by what is shown: the layout or the Projects view.
+fn follow_node_drag(shell: &Entity<Shell>, window: &mut Window, cx: &mut App) {
+    if shell.read(cx).node_drag.is_some() {
+        let held = shell.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture {
+                let started = held.update(cx, |shell, cx| {
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        shell.move_node_drag(event.position, window, cx);
+                    } else {
+                        // Released where the window did not hear of it.
+                        shell.finish_node_drag(event.position, window, cx);
+                    }
+                    shell.dragged().is_some()
+                });
+                if started {
+                    cx.stop_propagation();
+                }
+            }
+        });
+        let shell = shell.clone();
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                let started = shell.update(cx, |shell, cx| {
+                    let started = shell.dragged().is_some();
+                    shell.finish_node_drag(event.position, window, cx);
+                    started
+                });
+                if started {
+                    cx.stop_propagation();
+                }
+            }
+        });
     }
 }
 
