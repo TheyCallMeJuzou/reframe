@@ -2816,7 +2816,8 @@ impl Shell {
             )
     }
 
-    /// The bar at the top: a new session at the left; settings and about at the right.
+    /// The bar at the top: the session list (which opens below it) and a new session at the left;
+    /// settings and about at the right.
     fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let locale = self.locale(cx);
         let new_session = self.text("toolbar.newSession", cx);
@@ -2838,12 +2839,6 @@ impl Shell {
             .bg(rgb(theme::SURFACE))
             .border_b_1()
             .border_color(rgb(theme::BORDER))
-            .child(
-                self.toolbar_button("new-session", Icon::Plus, new_session, false, cx, |this, window, cx| {
-                    this.open_new_session(window, cx);
-                })
-                .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx)),
-            )
             .child({
                 let open = self.sidebar_open(cx);
                 let hint = format!(
@@ -2888,6 +2883,12 @@ impl Shell {
                     )
                 })
             })
+            .child(
+                self.toolbar_button("new-session", Icon::Plus, new_session, false, cx, |this, window, cx| {
+                    this.open_new_session(window, cx);
+                })
+                .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx)),
+            )
             .child(
                 self.toolbar_button("new-window", Icon::Window, new_window, false, cx, |this, _, cx| {
                     this.new_window(cx);
