@@ -470,7 +470,7 @@ fn notify(controller: &Entity<Controller>, session_id: &str, kind: NotifyKind, c
         );
     };
     let shell = window::shell(&window_id, cx);
-    let seen = shell.as_ref().is_some_and(|shell| shell.read(cx).is_attentive()) && !collapsed;
+    let seen = shell.as_ref().is_some_and(|shell| shell.read(cx).shows_tiles_to_user()) && !collapsed;
     if kind == NotifyKind::Waiting
         && !seen
         && !off

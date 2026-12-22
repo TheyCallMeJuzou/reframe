@@ -38,6 +38,7 @@ fn an_older_file_gets_the_defaults_for_what_came_later() {
     assert_eq!(state.preferences, Preferences::default());
     assert!(state.workspaces.is_empty());
     assert_eq!(state.wsl_distros, None);
+    assert!(state.pinned_projects.is_empty() && state.hidden_projects.is_empty());
 
     let state = AppState::parse(
         r#"{"version":1,"sessions":{},"windows":[],"recentFolders":[],"preferences":{"nameFromFolder":false}}"#,

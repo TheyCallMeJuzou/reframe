@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use reframe_core::actions::LayoutAction;
 use reframe_core::geometry::Rect;
 use reframe_core::layout::{DropTarget, find_node, tile_key};
+use reframe_core::projects::{Inside, Mark};
 use reframe_core::session_list::SessionList;
 use reframe_core::state::{CloseWindow, Side};
 
@@ -642,6 +643,31 @@ fn run(controller: &Entity<Controller>, command: &Value, cx: &mut App) -> Value 
             });
             json!({ "ok": true, "menu": shell.read(cx).menu().map(menu_json) })
         }),
+        // What the Projects view shows; null while it is closed.
+        Some("projects") => match shell_of(controller, text("window"), cx) {
+            Some(shell) => shell.read(cx).projects_view().map_or(Value::Null, projects_json),
+            None => json!({ "error": "no window" }),
+        },
+        // Types into the Projects view's search box.
+        Some("projects_search") => in_window(controller, text("window"), cx, |shell, window, cx| {
+            let value = text("text").unwrap_or_default();
+            shell.update(cx, |shell, cx| shell.set_projects_search(value, window, cx));
+            json!({ "ok": true })
+        }),
+        // A click on a session in the Projects view, or a right-click: its menu opens.
+        Some("project_click") => in_window(controller, text("window"), cx, |shell, window, cx| {
+            let row = shell.read(cx).project_row_of(&text("row").unwrap_or_default());
+            let Some(row) = row else { return json!({ "ok": false }) };
+            shell.update(cx, |shell, cx| {
+                if flag("right") {
+                    let entries = shell.project_row_menu(&row, cx);
+                    shell.show_menu(entries, point(px(40.0), px(80.0)), window, cx);
+                } else {
+                    shell.click_project_row(&row, flag("shift"), flag("ctrl"), cx);
+                }
+            });
+            json!({ "ok": true, "menu": shell.read(cx).menu().map(menu_json) })
+        }),
         // The toolbar's Workspaces menu opens (see "menu_click").
         Some("workspace_menu") => in_window(controller, text("window"), cx, |shell, window, cx| {
             shell.update(cx, |shell, cx| {
@@ -991,6 +1017,35 @@ fn list_json(list: &SessionList) -> Value {
         })).collect::<Vec<_>>(),
         "hasMore": list.has_more,
         "wslStopped": list.wsl_stopped,
+    })
+}
+
+fn projects_json(view: &window::ProjectsView) -> Value {
+    json!({
+        "complete": view.is_complete(),
+        "query": view.query(),
+        "selected": view.selected(),
+        "cards": view.cards().iter().map(|(project, items)| json!({
+            "name": project.name,
+            "folder": project.folder,
+            "gone": project.gone,
+            "pinned": project.pinned,
+            "hidden": project.hidden,
+            "live": project.live(),
+            "sessions": items.iter().map(|item| json!({
+                "row": item.row.key(),
+                "title": item.title,
+                "mark": match item.mark {
+                    Mark::Session(status) => status_name(status),
+                    Mark::Elsewhere => "elsewhere",
+                    Mark::Past => "past",
+                },
+                "worktree": match &item.inside {
+                    Some(Inside::Worktree(name)) => Some(name),
+                    _ => None,
+                },
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
     })
 }
 

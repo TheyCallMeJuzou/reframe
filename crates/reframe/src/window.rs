@@ -6,6 +6,7 @@
 //! `reframe_core::geometry` rather than by flex boxes, so the same rectangles serve drawing,
 //! dragging and moving the focus.
 
+mod projects;
 mod sidebar;
 
 use std::collections::HashMap;
@@ -34,6 +35,8 @@ use reframe_core::session_logic::{SessionError, SessionStatus, is_running};
 use reframe_core::shortcuts::{Shortcut, TextSizeChange};
 use reframe_core::snap::{GRID_STEPS, GridAxis, SplitAxis, snap_sizes};
 use reframe_core::state::{CloseWindow, DockEntry, GroupNode, LayoutNode, Side, SplitDir, WindowState};
+
+pub use projects::ProjectsView;
 
 use crate::app::{AppEvent, Controller, SessionView};
 use crate::dialogs;
@@ -411,6 +414,8 @@ pub struct Shell {
     fullscreen_hint: Option<Task<()>>,
     /// The session list.
     list: sidebar::ListView,
+    /// The Projects view, while it is shown in place of the tiles.
+    projects: Option<projects::ProjectsView>,
     /// Closed by the user and out of sight, its sessions running on.
     away: bool,
     /// The window is the one the user works in.
@@ -564,7 +569,11 @@ impl Shell {
                 this.sync(cx);
             }
             AppEvent::Preferences | AppEvent::Workspaces => cx.notify(),
-            AppEvent::SessionList => this.first_page_changed(cx),
+            AppEvent::SessionList => {
+                this.first_page_changed(cx);
+                this.reload_projects(cx);
+            }
+            AppEvent::Projects => this.reload_projects(cx),
             AppEvent::ShowWindow(id) if *id == this.window_id => this.show(true, cx),
             AppEvent::WindowClosed(id) if *id == this.window_id => this.close_for_good(cx),
             AppEvent::WindowPutAway(id) if *id == this.window_id => this.put_away(cx),
@@ -590,6 +599,7 @@ impl Shell {
         let first_page = controller.read(cx).first_page();
         let mut shell = Self {
             list,
+            projects: None,
             question: None,
             terminal_question: None,
             scale: window.scale_factor(),
@@ -972,6 +982,11 @@ impl Shell {
         !self.away && self.active
     }
 
+    /// Whether the user is looking at this window's tiles right now, not at the Projects view.
+    pub fn shows_tiles_to_user(&self) -> bool {
+        self.is_attentive() && !self.projects_open()
+    }
+
     /// What Windows knows the window by.
     pub fn hwnd(&self) -> Option<isize> {
         self.hwnd
@@ -1229,6 +1244,9 @@ impl Shell {
             MenuAction::EndGroup(group) => controller.update(cx, |controller, cx| controller.end_group(group, cx)),
             MenuAction::OpenList { refs, mode } => {
                 let window_id = self.window_id.clone();
+                if *mode == OpenMode::GroupInNewWindow {
+                    self.projects = None;
+                }
                 controller.update(cx, |controller, cx| {
                     controller.open_sessions(&window_id, refs.clone(), *mode, None, cx);
                 });
@@ -1361,6 +1379,9 @@ impl Shell {
         cx: &App,
     ) -> (Option<DropTarget>, Option<Rect>) {
         let (x, y) = (f64::from(f32::from(position.x)), f64::from(f32::from(position.y)));
+        if self.projects_open() {
+            return (None, None);
+        }
         let empty = self.window_state(cx).is_none_or(|window| window.layout.is_none());
         if empty {
             // An empty window takes it as a whole.
@@ -1471,7 +1492,12 @@ impl Shell {
                 return;
             }
             drag.started = true;
+            // Rows of the session list are dragged into the layout: it has to be there.
+            if drag.list.is_some() {
+                self.close_projects(cx);
+            }
         }
+        let Some(drag) = &mut self.node_drag else { return };
         drag.at = position;
         let (key, kind, shown_in) = (drag.key.clone(), drag.kind, drag.preview_in.clone());
         let place = self.window_at(position, cx.entity_id(), window, cx);
@@ -1607,7 +1633,10 @@ impl Shell {
             .map(|(id, _)| id.clone())
     }
 
+    /// Gives a tile the keyboard (once it is there); the tiles come back if the Projects view was
+    /// in their place.
     pub fn focus_tile(&mut self, session_id: String, cx: &mut Context<Self>) {
+        self.projects = None;
         self.focus_next = Some(session_id);
         cx.notify();
     }
@@ -1633,6 +1662,17 @@ impl Shell {
             }
             return;
         }
+        // In the Projects view Escape goes back step by step (a name edited in the session list
+        // has it first).
+        if self.projects_open()
+            && self.renaming.is_none()
+            && event.keystroke.key == "escape"
+            && !event.keystroke.modifiers.modified()
+        {
+            cx.stop_propagation();
+            self.escape_projects(window, cx);
+            return;
+        }
         let Some(shortcut) = keys::shortcut_of(&event.keystroke) else {
             return;
         };
@@ -1648,6 +1688,15 @@ impl Shell {
             .map(|tile| tile.session_id.clone())
             .collect();
         let active = self.active_tile(window, cx);
+        // What works on the tiles waits until they are back.
+        if self.projects_open()
+            && matches!(
+                shortcut,
+                Shortcut::FocusDirection { .. } | Shortcut::Zoom | Shortcut::ToggleCollapse | Shortcut::Find
+            )
+        {
+            return;
+        }
         match shortcut {
             Shortcut::FocusTile { index } => {
                 if let Some(id) = shown.get(index) {
@@ -1727,6 +1776,7 @@ impl Shell {
             }
             // The session list follows with its milestone.
             Shortcut::ToggleSidebar => self.toggle_sidebar(window, cx),
+            Shortcut::ToggleProjects => self.toggle_projects(window, cx),
         }
     }
 
@@ -2098,7 +2148,12 @@ impl Shell {
     }
 
     pub fn open_new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        dialogs::open_new_session(&self.controller, &self.window_id, window, cx);
+        self.open_new_session_in(None, window, cx);
+    }
+
+    /// The dialog for a new session, with this folder filled in.
+    pub fn open_new_session_in(&mut self, folder: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        dialogs::open_new_session(&self.controller, &self.window_id, folder, window, cx);
     }
 
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2917,6 +2972,15 @@ impl Shell {
                     .max_w(px(220.0))
                     .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
             })
+            .child({
+                let label = self.text("projects.label", cx);
+                let hint = format!("{label} ({})", keys::label(locale, "P", true));
+                let open = self.projects_open();
+                self.toolbar_button("projects", Icon::Cards, label, open, cx, |this, window, cx| {
+                    this.toggle_projects(window, cx);
+                })
+                .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+            })
             .child(div().flex_1())
             .when(window.is_fullscreen(), |bar| {
                 let hint = format!("{} (F11)", self.text("fullscreen.exit", cx));
@@ -3076,7 +3140,11 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(view) = self.focus_next.take().and_then(|id| self.views.get(&id)) {
+        // Behind the Projects view no tile takes the keyboard: what is typed would go to a
+        // terminal nobody sees.
+        if !self.projects_open()
+            && let Some(view) = self.focus_next.take().and_then(|id| self.views.get(&id))
+        {
             let focus = view.read(cx).focus.clone();
             window.focus(&focus, cx);
         }
@@ -3116,6 +3184,10 @@ impl Render for Shell {
         }
         if let Some(active) = self.active_tile(window, cx) {
             self.last_active = Some(active);
+        } else if self.projects_open() {
+            if !window.has_active_dialog(cx) && (window.focused(cx).is_none() || self.focus.is_focused(window)) {
+                self.focus_projects(window, cx);
+            }
         } else if !window.has_active_dialog(cx) && (window.focused(cx).is_none() || self.focus.is_focused(window)) {
             // Nothing has the keyboard (a dialog closed, a tile went): the tile that had it last
             // gets it, else the window itself, so that the shortcuts still arrive.
@@ -3129,7 +3201,7 @@ impl Render for Shell {
                 _ => {}
             }
         }
-        let mut root = div()
+        let root = div()
             .relative()
             .size_full()
             .flex()
@@ -3142,6 +3214,18 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key))
             .child(self.toolbar(window, cx));
+        if self.projects_open() {
+            let sidebar = if self.sidebar_open(cx) { sidebar::WIDTH } else { 0.0 };
+            let width = f32::from(window.viewport_size().width) - sidebar;
+            let view = self.projects_area(width, window, cx);
+            let body = div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .when(sidebar > 0.0, |body| body.child(self.sidebar(window, cx)))
+                .child(view);
+            return self.overlays(root.child(body), window, cx);
+        }
         // The layout element is there without tiles too: it says where the area is, which takes
         // a tile dropped into an empty window.
         let mut area = div()
@@ -3179,7 +3263,16 @@ impl Render for Shell {
         if !dock.is_empty() {
             body = body.child(self.dock(&dock, window, cx));
         }
-        root = root.child(body.child(area.min_w_0()));
+        self.overlays(root.child(body.child(area.min_w_0())), window, cx)
+    }
+}
+
+impl Shell {
+    /// Over the window's content: the full screen hint, where a drop would go, what is being
+    /// dragged, and an open menu.
+    fn overlays(&mut self, mut root: Div, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(windows)]
+        let _ = window;
         if self.fullscreen_hint.is_some() {
             let message = self.text("fullscreen.hint", cx);
             let hint = div()
@@ -3277,7 +3370,7 @@ impl Render for Shell {
         }
         #[cfg(not(windows))]
         let root = client_frame(root.into_any_element(), self.title(cx), cx.weak_entity(), window);
-        root
+        root.into_any_element()
     }
 }
 

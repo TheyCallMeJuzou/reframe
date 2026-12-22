@@ -30,6 +30,7 @@ pub enum Shortcut {
     Zoom,
     ToggleCollapse,
     ToggleSidebar,
+    ToggleProjects,
     ToggleFullscreen,
     OpenSettings,
     TextSize {
@@ -66,6 +67,7 @@ fn letter(code: &str) -> Option<Shortcut> {
         "KeyN" => Some(Shortcut::NewWindow),
         "KeyM" => Some(Shortcut::ToggleCollapse),
         "KeyL" => Some(Shortcut::ToggleSidebar),
+        "KeyP" => Some(Shortcut::ToggleProjects),
         "Space" => Some(Shortcut::NextWaiting),
         "KeyF" => Some(Shortcut::Find),
         "KeyZ" => Some(Shortcut::Zoom),

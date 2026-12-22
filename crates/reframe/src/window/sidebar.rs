@@ -75,7 +75,46 @@ fn search_box(
     (search, subscription)
 }
 
-fn now_ms() -> f64 {
+/// What a click on a row selects, among the shown rows' keys: with Shift the range from the last
+/// one clicked, with Ctrl one more or less, else the row alone. Whether it is to be opened.
+pub(super) fn select(
+    rows: &[String],
+    key: &str,
+    shift: bool,
+    ctrl: bool,
+    selected: &mut Vec<String>,
+    anchor: &mut Option<String>,
+) -> bool {
+    let place = |key: &str| rows.iter().position(|row| row == key);
+    if shift && let Some(from) = anchor.as_deref().and_then(place) {
+        let to = place(key).unwrap_or(from);
+        *selected = rows[from.min(to)..=from.max(to)].to_vec();
+        return false;
+    }
+    *anchor = Some(key.to_owned());
+    if ctrl {
+        if let Some(at) = selected.iter().position(|selected| selected == key) {
+            selected.remove(at);
+        } else {
+            selected.push(key.to_owned());
+        }
+        return false;
+    }
+    *selected = vec![key.to_owned()];
+    true
+}
+
+/// The mark of a session that runs in another terminal.
+pub(super) fn running_mark() -> AnyElement {
+    div()
+        .flex_none()
+        .text_size(px(9.0))
+        .text_color(rgb(theme::OK))
+        .child("▶")
+        .into_any_element()
+}
+
+pub(super) fn now_ms() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |since| since.as_millis() as f64)
@@ -88,7 +127,7 @@ impl ListView {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let shown = shell.update(cx, |shell, cx| {
-                    if shell.sidebar_open(cx) {
+                    if shell.sidebar_open(cx) || shell.projects_open() {
                         cx.notify();
                     }
                 });
@@ -229,29 +268,12 @@ impl Shell {
     /// A click on a row: opens it; with Shift a range is selected, with Ctrl one row more or
     /// less.
     pub fn click_row(&mut self, row: &ListItemRef, shift: bool, ctrl: bool, cx: &mut Context<Self>) {
-        let key = row.key();
         let rows: Vec<String> = self.rows().iter().map(ListItemRef::key).collect();
-        let from = self
-            .list
-            .anchor
-            .as_ref()
-            .and_then(|anchor| rows.iter().position(|row| row == anchor));
         cx.notify();
-        if shift && let Some(from) = from {
-            let to = rows.iter().position(|row| *row == key).unwrap_or(from);
-            self.list.selected = rows[from.min(to)..=from.max(to)].to_vec();
+        let (selected, anchor) = (&mut self.list.selected, &mut self.list.anchor);
+        if !select(&rows, &row.key(), shift, ctrl, selected, anchor) {
             return;
         }
-        self.list.anchor = Some(key.clone());
-        if ctrl {
-            if let Some(at) = self.list.selected.iter().position(|selected| *selected == key) {
-                self.list.selected.remove(at);
-            } else {
-                self.list.selected.push(key);
-            }
-            return;
-        }
-        self.list.selected = vec![key];
         let window_id = self.window_id.clone();
         self.controller
             .update(cx, |controller, cx| controller.open_session(&window_id, row, None, cx));
@@ -271,9 +293,21 @@ impl Shell {
             self.list.anchor = Some(key);
         }
         let refs = self.refs_of(&keys);
+        let mut entries = self.open_entries(&refs, cx);
+        if let [ListItemRef::App { session_id }] = refs.as_slice() {
+            entries.insert(
+                1,
+                self.entry("session.rename", MenuAction::RenameListSession(session_id.clone()), cx),
+            );
+        }
+        entries
+    }
+
+    /// The menu entries that open sessions, one after the other or as a group.
+    pub(super) fn open_entries(&self, refs: &[ListItemRef], cx: &App) -> Vec<MenuEntry> {
         let count = refs.len();
         let open = |mode: OpenMode| MenuAction::OpenList {
-            refs: refs.clone(),
+            refs: refs.to_vec(),
             mode,
         };
         let open_label = if count > 1 {
@@ -281,16 +315,14 @@ impl Shell {
         } else {
             self.text("listMenu.open", cx)
         };
-        let mut entries = vec![MenuEntry::new(open_label, open(OpenMode::Open))];
-        if let [ListItemRef::App { session_id }] = refs.as_slice() {
-            entries.push(self.entry("session.rename", MenuAction::RenameListSession(session_id.clone()), cx));
-        }
-        entries.push(MenuEntry {
-            separator: true,
-            ..self.entry("listMenu.group", open(OpenMode::Group), cx)
-        });
-        entries.push(self.entry("listMenu.groupInNewWindow", open(OpenMode::GroupInNewWindow), cx));
-        entries
+        vec![
+            MenuEntry::new(open_label, open(OpenMode::Open)),
+            MenuEntry {
+                separator: true,
+                ..self.entry("listMenu.group", open(OpenMode::Group), cx)
+            },
+            self.entry("listMenu.groupInNewWindow", open(OpenMode::GroupInNewWindow), cx),
+        ]
     }
 
     /// A workspace's menu in the list.
@@ -452,6 +484,31 @@ impl Shell {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(theme::MUTED))
             .child(text.to_uppercase())
+    }
+
+    /// A WSL distribution that does not run, so its sessions are missing, with a button to start
+    /// it.
+    pub(super) fn wsl_note(&self, distro: &str, cx: &mut Context<Self>) -> Div {
+        let note = t(self.locale(cx), "list.wslStopped", &[("distro", distro)]).unwrap_or_default();
+        let start = distro.to_owned();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(Self::empty_note(note).flex_1())
+            .child(
+                self.button(
+                    SharedString::from(format!("wsl-start-{distro}")),
+                    self.text("list.wslStart", cx),
+                    false,
+                    cx,
+                    move |this, _, cx| {
+                        this.controller
+                            .update(cx, |controller, cx| controller.start_wsl(&start, cx));
+                    },
+                )
+                .flex_none(),
+            )
     }
 
     fn empty_note(text: String) -> Div {
@@ -755,28 +812,7 @@ impl Shell {
         scroll = scroll.child(Self::heading(text("list.found")));
         if let Some(list) = &list {
             for distro in &list.wsl_stopped {
-                let note = t(locale, "list.wslStopped", &[("distro", distro)]).unwrap_or_default();
-                let start = distro.clone();
-                scroll = scroll.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(Self::empty_note(note).flex_1())
-                        .child(
-                            self.button(
-                                SharedString::from(format!("wsl-start-{distro}")),
-                                text("list.wslStart"),
-                                false,
-                                cx,
-                                move |this, _, cx| {
-                                    this.controller
-                                        .update(cx, |controller, cx| controller.start_wsl(&start, cx));
-                                },
-                            )
-                            .flex_none(),
-                        ),
-                );
+                scroll = scroll.child(self.wsl_note(distro, cx));
             }
             if list.running.is_empty() && list.found.is_empty() {
                 scroll = scroll.child(Self::empty_note(text("list.emptyFound")));
@@ -787,12 +823,6 @@ impl Shell {
                     claude_session_id: item.claude_session_id.clone(),
                     distro: item.distro.clone(),
                 };
-                let mark = div()
-                    .flex_none()
-                    .text_size(px(9.0))
-                    .text_color(rgb(theme::OK))
-                    .child("▶")
-                    .into_any_element();
                 let label = item.name.clone().unwrap_or_else(|| folder_name(&item.cwd).to_owned());
                 let meta = [
                     Some(folder_name(&item.cwd).to_owned()),
@@ -806,7 +836,7 @@ impl Shell {
                 let is_new = fresh.contains(&item.claude_session_id);
                 scroll = scroll.child(self.row(
                     &row,
-                    mark,
+                    running_mark(),
                     label,
                     item.last_active_at,
                     meta,

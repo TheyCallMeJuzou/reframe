@@ -141,7 +141,11 @@ impl Controller {
                         .state
                         .windows
                         .iter()
-                        .any(|window| window.sidebar_open == Some(true) && !window.hidden);
+                        .any(|window| window.sidebar_open == Some(true) && !window.hidden)
+                        || crate::window::shells(cx).iter().any(|shell| {
+                            let shell = shell.read(cx);
+                            shell.projects_open() && !shell.is_away()
+                        });
                     let age = if shown { WSL_LOOK_SHOWN } else { WSL_LOOK_HIDDEN };
                     drop(this.scan_outside(Some(age), cx));
                 });

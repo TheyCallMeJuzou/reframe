@@ -20,6 +20,10 @@ pub enum Icon {
     Zoom,
     Unzoom,
     Grip,
+    Cards,
+    Pin,
+    Eye,
+    EyeOff,
 }
 
 /// Outlines: drawn with a 1.6 unit line.
@@ -83,6 +87,18 @@ impl Icon {
             Icon::Unzoom => stroked!(
                 r#"<path d="M13 7H9V3M3 9h4v4M9 7l4.5-4.5M7 9l-4.5 4.5" stroke-linecap="round" stroke-linejoin="round"/>"#
             ),
+            Icon::Cards => stroked!(
+                r#"<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>"#
+            ),
+            Icon::Pin => stroked!(
+                r#"<path d="M6 2.5h4l-.5 4 2 2.3h-7l2-2.3zM8 8.8v4.7" stroke-linecap="round" stroke-linejoin="round"/>"#
+            ),
+            Icon::Eye => stroked!(
+                r#"<path d="M2 8s2.2-3.8 6-3.8S14 8 14 8s-2.2 3.8-6 3.8S2 8 2 8z" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.6"/>"#
+            ),
+            Icon::EyeOff => stroked!(
+                r#"<path d="M2 8s2.2-3.8 6-3.8S14 8 14 8s-2.2 3.8-6 3.8S2 8 2 8zM3.2 12.8 12.8 3.2" stroke-linecap="round" stroke-linejoin="round"/>"#
+            ),
             Icon::Grip => filled!(
                 r#"<circle cx="6" cy="5" r="1.1"/><circle cx="10" cy="5" r="1.1"/><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.1"/><circle cx="6" cy="11" r="1.1"/><circle cx="10" cy="11" r="1.1"/>"#
             ),
@@ -101,7 +117,7 @@ mod tests {
     // Not `super::*`: GPUI's `test` attribute would come along.
     use super::Icon;
 
-    const ALL: [Icon; 15] = [
+    const ALL: [Icon; 19] = [
         Icon::Collapse,
         Icon::Close,
         Icon::Window,
@@ -117,6 +133,10 @@ mod tests {
         Icon::Zoom,
         Icon::Unzoom,
         Icon::Grip,
+        Icon::Cards,
+        Icon::Pin,
+        Icon::Eye,
+        Icon::EyeOff,
     ];
 
     /// Each icon is an SVG the renderer can read, with something to draw in it.

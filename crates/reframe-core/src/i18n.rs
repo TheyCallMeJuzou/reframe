@@ -29,8 +29,9 @@ impl Locale {
 }
 
 /// How many messages there are (`en` and `de` have the same keys): 0.x's 215, and the long
-/// "… ago" times it took from the system.
-pub const MESSAGE_COUNT: usize = 227;
+/// "… ago" times it took from the system; and
+/// the Projects view's.
+pub const MESSAGE_COUNT: usize = 248;
 
 #[rustfmt::skip]
 static EN: [(&str, &str); MESSAGE_COUNT] = [
@@ -68,6 +69,27 @@ static EN: [(&str, &str); MESSAGE_COUNT] = [
     ("list.openHint", "Click to open here, or drag onto a tile. Shift/Ctrl+click selects several, right-click for more."),
     ("list.newFound", "New sessions found"),
     ("list.showHint", "Click to show it"),
+    ("projects.label", "Projects"),
+    ("projects.search", "Search projects and sessions"),
+    ("projects.live", "Live only"),
+    ("projects.hidden", "Hidden ({count})"),
+    ("projects.back", "Esc: back to the tiles"),
+    ("projects.reading", "Reading your sessions…"),
+    ("projects.readingMore", "Reading older sessions…"),
+    ("projects.liveCount", "{count} live"),
+    ("projects.waits", "needs you"),
+    ("projects.gone", "folder is gone"),
+    ("projects.worktree", "worktree {name}"),
+    ("projects.pin", "Pin {name} to the top"),
+    ("projects.unpin", "Unpin {name}"),
+    ("projects.hide", "Hide {name}"),
+    ("projects.unhide", "Show {name} again"),
+    ("projects.newSession", "New session in {name}"),
+    ("projects.openHint", "Click to open. Shift/Ctrl+click selects several, right-click for more."),
+    ("projects.showAll", "Show all {count}"),
+    ("projects.showFewer", "Show fewer"),
+    ("projects.groupLive", "Open {count} live as a group"),
+    ("projects.groupSelected", "Open {count} selected as a group"),
     ("takeover.title", "Take over session?"),
     ("takeover.message", "{label} is running in another terminal."),
     ("takeover.detail", "reframe ends it there, as if you pressed Ctrl+C twice, and continues it here with its whole history."),
@@ -299,6 +321,27 @@ static DE: [(&str, &str); MESSAGE_COUNT] = [
     ("list.openHint", "Klicken zum Öffnen hier, oder auf eine Kachel ziehen. Umschalt/Strg+Klick wählt mehrere, Rechtsklick für mehr."),
     ("list.newFound", "Neue Sessions gefunden"),
     ("list.showHint", "Klicken zum Anzeigen"),
+    ("projects.label", "Projekte"),
+    ("projects.search", "Projekte und Sessions durchsuchen"),
+    ("projects.live", "Nur laufende"),
+    ("projects.hidden", "Ausgeblendet ({count})"),
+    ("projects.back", "Esc: zurück zu den Kacheln"),
+    ("projects.reading", "Deine Sessions werden gelesen…"),
+    ("projects.readingMore", "Ältere Sessions werden gelesen…"),
+    ("projects.liveCount", "{count} laufend"),
+    ("projects.waits", "wartet auf dich"),
+    ("projects.gone", "Ordner fehlt"),
+    ("projects.worktree", "Worktree {name}"),
+    ("projects.pin", "{name} oben anheften"),
+    ("projects.unpin", "{name} nicht mehr anheften"),
+    ("projects.hide", "{name} ausblenden"),
+    ("projects.unhide", "{name} wieder einblenden"),
+    ("projects.newSession", "Neue Session in {name}"),
+    ("projects.openHint", "Klicken zum Öffnen. Umschalt/Strg+Klick wählt mehrere, Rechtsklick für mehr."),
+    ("projects.showAll", "Alle {count} anzeigen"),
+    ("projects.showFewer", "Weniger anzeigen"),
+    ("projects.groupLive", "{count} laufende als Gruppe öffnen"),
+    ("projects.groupSelected", "{count} ausgewählte als Gruppe öffnen"),
     ("takeover.title", "Session übernehmen?"),
     ("takeover.message", "{label} läuft gerade in einem anderen Terminal."),
     ("takeover.detail", "reframe beendet sie dort, wie zweimal Strg+C, und setzt sie hier mit dem ganzen Verlauf fort."),
@@ -645,8 +688,8 @@ mod tests {
     #[test]
     fn both_tables_have_the_originals_entries_and_the_times_ago() {
         // `const en = { … }` in src/shared/i18n.ts has 215 keys, and `de` is a `Record<MessageKey, string>`;
-        // 0.x took "2 hours ago" from Intl.RelativeTimeFormat, which are 8 more here; and 4 are
-        // Linux's: a window kept without a tray, and 0.x still running.
+        // 0.x took "2 hours ago" from Intl.RelativeTimeFormat, which are 8 more here; 4 are
+        // Linux's: a window kept without a tray, and 0.x still running; and 21 the Projects view's.
         let ago = keys().filter(|key| key.as_str().starts_with("list.ago")).count();
         assert_eq!(ago, 8);
         let linux = [
@@ -656,9 +699,12 @@ mod tests {
             "olderRunning.message",
         ];
         assert!(linux.iter().all(|name| MessageKey::new(name).is_some()));
-        assert_eq!(EN.len(), 215 + ago + linux.len());
-        assert_eq!(DE.len(), 215 + ago + linux.len());
-        assert_eq!(keys().count(), 215 + ago + linux.len());
+        let projects = keys().filter(|key| key.as_str().starts_with("projects.")).count();
+        assert_eq!(projects, 21);
+        let all = 215 + ago + linux.len() + projects;
+        assert_eq!(EN.len(), all);
+        assert_eq!(DE.len(), all);
+        assert_eq!(keys().count(), all);
     }
 
     #[test]

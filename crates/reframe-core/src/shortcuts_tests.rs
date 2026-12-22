@@ -39,6 +39,8 @@ fn knows_the_ctrl_shift_shortcuts_and_ctrl_1_to_9() {
     assert_eq!(press("KeyN", "ctrl shift", false), Some(NewWindow));
     assert_eq!(press("KeyM", "ctrl shift", false), Some(ToggleCollapse));
     assert_eq!(press("KeyL", "ctrl shift", false), Some(ToggleSidebar));
+    assert_eq!(press("KeyP", "ctrl shift", false), Some(ToggleProjects));
+    assert_eq!(press("KeyP", "ctrl", false), None);
     assert_eq!(press_key("Space", "ctrl shift", " ", false), Some(NextWaiting));
     assert_eq!(press_key("Space", "meta shift", " ", true), Some(NextWaiting));
     assert_eq!(press_key("Space", "ctrl", " ", false), None);

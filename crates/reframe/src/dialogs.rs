@@ -216,7 +216,13 @@ pub struct NewSessionForm {
 }
 
 impl NewSessionForm {
-    fn new(controller: Entity<Controller>, window_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        controller: Entity<Controller>,
+        window_id: String,
+        folder: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (recent, preferences, locale) = {
             let controller = controller.read(cx);
             (
@@ -226,7 +232,7 @@ impl NewSessionForm {
             )
         };
         let text = words(locale);
-        let first = recent.first().cloned().unwrap_or_default();
+        let first = folder.or_else(|| recent.first().cloned()).unwrap_or_default();
         let name = if preferences.name_from_folder {
             folder_name(&first)
         } else {
@@ -402,6 +408,10 @@ impl NewSessionForm {
                 match created {
                     Ok(_) => {
                         let _ = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+                        // Started from the Projects view: the tiles come back, with the new one.
+                        if let Some(shell) = crate::window::shell(&this.window_id, cx) {
+                            shell.update(cx, |shell, cx| shell.close_projects(cx));
+                        }
                     }
                     Err(error) => this.error = Some(error),
                 }
@@ -567,8 +577,15 @@ impl Render for NewSessionForm {
     }
 }
 
-pub fn open_new_session(controller: &Entity<Controller>, window_id: &str, window: &mut Window, cx: &mut App) {
-    let form = cx.new(|cx| NewSessionForm::new(controller.clone(), window_id.to_owned(), window, cx));
+/// The dialog for a new session, in `folder` or else the folder one was started in last.
+pub fn open_new_session(
+    controller: &Entity<Controller>,
+    window_id: &str,
+    folder: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let form = cx.new(|cx| NewSessionForm::new(controller.clone(), window_id.to_owned(), folder, window, cx));
     let controller = controller.clone();
     let folder = form.read(cx).folder.focus_handle(cx);
     window.open_dialog(cx, move |dialog, _, cx| {

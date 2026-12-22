@@ -7,6 +7,7 @@
 
 mod list;
 mod open;
+mod projects;
 #[cfg(windows)]
 mod terminal;
 mod update;
@@ -218,6 +219,8 @@ pub enum AppEvent {
     Preferences,
     /// The session list's first page changed (see [`Controller::first_page`]).
     SessionList,
+    /// A project was pinned or hidden in the Projects view, or no longer is.
+    Projects,
     /// Workspaces were saved, renamed, opened or deleted.
     Workspaces,
     /// A window is to come to the front.
@@ -229,6 +232,7 @@ pub enum AppEvent {
 }
 
 pub use list::local_time;
+pub use projects::{Places, ProjectsPage};
 
 /// Why reframe does not start.
 #[derive(Debug)]
@@ -1473,19 +1477,25 @@ impl Controller {
             id: record.id.clone(),
             label,
             cwd: record.cwd.clone(),
-            cwd_label: match self.wsl_place(&record.cwd) {
-                Some(place) => {
-                    let path = match self.wsl.cached(&place.distro) {
-                        Some(info) => home_relative(&place.path, &info.home, false),
-                        None => place.path.clone(),
-                    };
-                    format!("{} {path}", place.distro)
-                }
-                None => home_relative(&record.cwd, &self.config.home.to_string_lossy(), true),
-            },
+            cwd_label: self.folder_label(&record.cwd),
             status: sessions.status(session_id).unwrap_or(ended),
             error: sessions.error(session_id),
         })
+    }
+
+    /// A folder as windows show it: from the home folder on, and one in WSL as Linux knows it,
+    /// after its distribution.
+    pub fn folder_label(&self, folder: &str) -> String {
+        match self.wsl_place(folder) {
+            Some(place) => {
+                let path = match self.wsl.cached(&place.distro) {
+                    Some(info) => home_relative(&place.path, &info.home, false),
+                    None => place.path.clone(),
+                };
+                format!("{} {path}", place.distro)
+            }
+            None => home_relative(folder, &self.config.home.to_string_lossy(), true),
+        }
     }
 
     /// A change to a window's layout, as the window asks for it.

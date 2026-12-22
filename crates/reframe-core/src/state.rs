@@ -346,6 +346,11 @@ pub struct AppState {
     /// is not running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wsl_distros: Option<Vec<String>>,
+    /// Folders of projects that stay at the top of the Projects view, and of those left out of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_projects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_projects: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -528,6 +533,8 @@ impl Default for AppState {
             preferences: Preferences::default(),
             workspaces: Vec::new(),
             wsl_distros: None,
+            pinned_projects: Vec::new(),
+            hidden_projects: Vec::new(),
         }
     }
 }

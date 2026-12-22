@@ -34,6 +34,7 @@ pub mod paths;
 
 pub mod discovery;
 pub mod foreign_match;
+pub mod projects;
 pub mod session_list;
 
 pub mod session_logic;
