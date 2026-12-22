@@ -159,6 +159,16 @@ impl Setup {
     }
 }
 
+/// A test that fails says what the app and the fake claudes logged: on CI nothing else is left of it.
+impl Drop for Setup {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let fake = std::fs::read_to_string(self.path("fake.log")).unwrap_or_default();
+            eprintln!("--- reframe's log\n{}--- the fake claudes' log\n{fake}---", self.log());
+        }
+    }
+}
+
 pub struct App {
     pub child: Child,
     stream: TcpStream,
