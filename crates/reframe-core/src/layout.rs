@@ -378,7 +378,7 @@ fn remove_walk(node: &LayoutNode, key: &str, found: &mut Found) -> Option<Layout
                     (SplitDir::Col, false) => Side::Top,
                 },
                 ratio: if own + other > 0.0 { own / (own + other) } else { 0.5 },
-                share: (total > 0.0).then(|| own / total),
+                share: (total > 0.0).then_some(own / total),
             });
         }
         let mut children = split.children.clone();
