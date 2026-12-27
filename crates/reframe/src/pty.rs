@@ -31,6 +31,8 @@ pub const INITIAL_ROWS: u16 = 32;
 /// of the markers of a parent Claude Code session (see `reframe_core::claude::env`). Call once,
 /// before any thread is started.
 pub fn prepare_environment() {
+    #[cfg(target_os = "macos")]
+    crate::platform::take_over_shell_environment();
     let markers: Vec<String> = std::env::vars_os()
         .filter_map(|(name, _)| name.into_string().ok())
         .filter(|name| reframe_core::claude::env::is_parent_session_marker(name))

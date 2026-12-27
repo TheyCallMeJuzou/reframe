@@ -71,6 +71,10 @@ impl Setup {
     }
 
     pub fn path(&self, name: &str) -> PathBuf {
+        // macOS's temporary folder is behind a link, and claude tells folders without links.
+        if cfg!(target_os = "macos") {
+            return self.dir.path().canonicalize().unwrap().join(name);
+        }
         self.dir.path().join(name)
     }
 
@@ -81,6 +85,10 @@ impl Setup {
     pub fn command(&self) -> Command {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
         let fake = root.join("test").join("fake-claude").join("fake-claude.mjs");
+        let runtime = match std::env::var_os("XDG_RUNTIME_DIR") {
+            Some(dir) if cfg!(not(target_os = "macos")) => PathBuf::from(dir),
+            _ => self.dir.path().to_owned(),
+        };
         let mut command = Command::new(env!("CARGO_BIN_EXE_reframe"));
         command
             .env("REFRAME_E2E", "1")
@@ -108,6 +116,8 @@ impl Setup {
             .env("REFRAME_FAKE_LOG", self.path("fake.log"))
             .env("REFRAME_LOCALE", "en")
             .env("REFRAME_DISABLE_NOTIFICATIONS", "1")
+            // macOS has none, and what a test leaves there is not to stay in the user's folders.
+            .env("XDG_RUNTIME_DIR", runtime)
             .stdin(Stdio::null());
         command
     }
@@ -176,7 +186,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn cmd(&mut self, command: Value) -> Value {
+    pub fn cmd(&mut self, mut command: Value) -> Value {
+        // Shortcuts are written with Ctrl in the tests; on macOS they have Command.
+        if cfg!(target_os = "macos")
+            && command["cmd"] == "key"
+            && let Some(rest) = command["keys"].as_str().and_then(|keys| keys.strip_prefix("ctrl-"))
+        {
+            command["keys"] = json!(format!("cmd-{rest}"));
+        }
         // In one piece (see the app's side).
         self.stream.write_all(format!("{command}\n").as_bytes()).unwrap();
         let mut line = String::new();

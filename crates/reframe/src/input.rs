@@ -18,6 +18,17 @@ pub fn key_bytes(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
     let param = modifier_param(m);
     let app_cursor = mode.contains(TermMode::APP_CURSOR);
 
+    // What terminals on macOS send for Command with these: to the line's start and end, and deleting
+    // it. Other keys with Command are the app's or the system's.
+    if cfg!(target_os = "macos") && m.platform {
+        return match key {
+            "left" => Some(vec![0x01]),
+            "right" => Some(vec![0x05]),
+            "backspace" => Some(vec![0x15]),
+            _ => None,
+        };
+    }
+
     // Cursor keys and Home/End: ESC [ X, ESC O X in application mode, ESC [ 1 ; m X with modifiers.
     let cursor = |letter: char| -> Vec<u8> {
         if modified {
@@ -96,6 +107,8 @@ pub fn key_bytes(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
             };
             if m.alt { vec![0x1b, byte] } else { vec![byte] }
         }
+        // Option makes characters on macOS (@ is Option+L on a German keyboard): text input.
+        _ if m.alt && cfg!(target_os = "macos") => return None,
         _ if m.alt => {
             // Alt+character: ESC, then the character.
             let text = keystroke.key_char.as_deref().unwrap_or(key);

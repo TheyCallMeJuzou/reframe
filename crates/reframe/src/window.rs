@@ -489,11 +489,11 @@ pub fn init(controller: &Entity<Controller>, cx: &mut App) {
     cx.subscribe(controller, |controller, event, cx| match event {
         AppEvent::WindowOpened(id) => open(&controller, id, true, cx),
         // A window kept in the tray on Linux has no window of GPUI's: it opens again.
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         AppEvent::ShowWindow(id) if shell(id, cx).is_none() => {
             show_window(&controller, id, cx);
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         AppEvent::FocusTile { window, session } if shell(window, cx).is_none() => {
             if let Some(shell) = show_window(&controller, window, cx) {
                 shell.update(cx, |shell, cx| shell.focus_tile(session.clone(), cx));
@@ -511,8 +511,8 @@ pub fn show_window(controller: &Entity<Controller>, window_id: &str, cx: &mut Ap
         shell.update(cx, |shell, cx| shell.show(true, cx));
         return Some(shell);
     }
-    // On Windows every window of the state has its window, shown or not.
-    if cfg!(windows)
+    // On Windows and macOS every window of the state has its window, shown or not.
+    if cfg!(not(target_os = "linux"))
         || !controller
             .read(cx)
             .state()
@@ -534,6 +534,16 @@ fn to_rect(bounds: Bounds<Pixels>) -> Rect {
         f64::from(f32::from(bounds.size.width)),
         f64::from(f32::from(bounds.size.height)),
     )
+}
+
+/// Where a window's content is on the screens (macOS: GPUI tells of the whole window there, within
+/// its screen).
+pub fn client_area(window: &Window) -> Bounds<Pixels> {
+    #[cfg(target_os = "macos")]
+    if let Some(area) = platform::bounds_of(window, false) {
+        return area;
+    }
+    window.bounds()
 }
 
 fn along(dir: SplitDir, position: Point<Pixels>) -> f64 {
@@ -588,7 +598,7 @@ impl Shell {
             if this.active {
                 this.focused_at = FOCUS_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
                 // Minimized instead of kept in a tray (Linux), the user brought it back.
-                if this.away && cfg!(not(windows)) {
+                if this.away && cfg!(target_os = "linux") {
                     this.show(false, cx);
                 }
                 cx.notify();
@@ -626,7 +636,7 @@ impl Shell {
             active: window.is_window_active(),
             hwnd: platform::hwnd_of(window),
             focused_at: FOCUS_COUNT.fetch_add(1, Ordering::Relaxed) + 1,
-            screen: window.bounds(),
+            screen: client_area(window),
             drawn: 0,
             wheel: 0.0,
             placement: Placement::default(),
@@ -814,24 +824,36 @@ impl Shell {
                 true,
             ),
         };
-        // The state keeps the whole window, as 0.x did; GPUI tells of its client area.
-        let frame = WindowFrame {
-            scale: f64::from(window.scale_factor()),
-            ..platform::window_frame()
+        // The state keeps the whole window, as 0.x did; GPUI tells of its client area (on macOS of
+        // the whole window, within its screen).
+        #[cfg(target_os = "macos")]
+        let bounds = if fullscreen {
+            bounds
+        } else {
+            platform::bounds_of(window, true).unwrap_or(bounds)
         };
-        let outer = frame.outer_of(reframe_core::state::Bounds {
+        let told = reframe_core::state::Bounds {
             x: f64::from(f32::from(bounds.origin.x)),
             y: f64::from(f32::from(bounds.origin.y)),
             width: f64::from(f32::from(bounds.size.width)),
             height: f64::from(f32::from(bounds.size.height)),
-        });
+        };
+        let outer = if cfg!(target_os = "macos") {
+            told
+        } else {
+            WindowFrame {
+                scale: f64::from(window.scale_factor()),
+                ..platform::window_frame()
+            }
+            .outer_of(told)
+        };
         let bounds = reframe_core::state::Bounds {
             x: outer.x.round(),
             y: outer.y.round(),
             width: outer.width.round(),
             height: outer.height.round(),
         };
-        self.screen = window.bounds();
+        self.screen = client_area(window);
         let window_id = self.window_id.clone();
         self.controller.update(cx, |controller, cx| {
             controller.set_window_bounds(&window_id, bounds, maximized, fullscreen, cx);
@@ -935,7 +957,7 @@ impl Shell {
         // GPUI hides no single window on Linux: with a tray to find it in again, the window
         // closes (its sessions run on in reframe) and opens again when it is shown; without one
         // it is minimized, so it stays in the dock (or taskbar).
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         if !self.controller.read(cx).config().e2e {
             let (handle, window_id) = (self.handle, self.window_id.clone());
             let in_tray = platform::has_tray();
@@ -994,7 +1016,7 @@ impl Shell {
 
     /// Whether the system shows the window (minimized counts).
     pub fn is_on_screen(&self) -> bool {
-        if cfg!(windows) {
+        if cfg!(not(target_os = "linux")) {
             self.hwnd.is_some_and(platform::is_visible)
         } else {
             !self.away
@@ -1002,7 +1024,7 @@ impl Shell {
     }
 
     /// The window's taskbar button flashes until the window is looked at (on Linux the desktop
-    /// is asked to draw attention to it, as it can).
+    /// is asked to draw attention to it, as it can; on macOS the Dock icon bounces).
     pub fn flash(&self, cx: &App) {
         if let Some(hwnd) = self.hwnd {
             cx.foreground_executor()
@@ -1367,7 +1389,7 @@ impl Shell {
         if position.x >= px(0.0) && position.y >= px(0.0) && position.x < size.width && position.y < size.height {
             return Some((self.window_id.clone(), position));
         }
-        let screen = window.bounds().origin + position;
+        let screen = client_area(window).origin + position;
         window_at_screen(screen, Some(me), cx)
     }
 
@@ -1540,7 +1562,7 @@ impl Shell {
             self.drop_rows(refs, place, cx);
             return;
         }
-        let screen = window.bounds().origin + position;
+        let screen = client_area(window).origin + position;
         self.drop_node(&drag.key, drag.kind, place, screen, Some(drag.size), cx);
     }
 
@@ -1790,7 +1812,7 @@ impl Shell {
     /// The wheel over a tile with Ctrl held changes the text size instead of scrolling: a step
     /// per notch, or per that much of a touchpad's movement.
     fn on_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        if !event.modifiers.control {
+        if !crate::keys::command(&event.modifiers) {
             return;
         }
         cx.stop_propagation();
@@ -3281,7 +3303,7 @@ impl Shell {
     /// Over the window's content: the full screen hint, where a drop would go, what is being
     /// dragged, and an open menu.
     fn overlays(&mut self, mut root: Div, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         let _ = window;
         if self.fullscreen_hint.is_some() {
             let message = self.text("fullscreen.hint", cx);
@@ -3378,7 +3400,7 @@ impl Shell {
                 cx.notify();
             }));
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         let root = client_frame(root.into_any_element(), self.title(cx), cx.weak_entity(), window);
         root.into_any_element()
     }
@@ -3387,7 +3409,7 @@ impl Shell {
 /// The frame a Linux desktop leaves to the app (GNOME, WSLg: client-side decorations): a title
 /// bar with the window's title and its buttons, and edges to resize it by. Where the desktop
 /// draws the frame itself, only the content.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn client_frame(content: AnyElement, title: String, shell: WeakEntity<Shell>, window: &Window) -> AnyElement {
     use gpui_kit::component::{TitleBar, window_border};
     let drawn_here = matches!(window.window_decorations(), Decorations::Client { .. });
@@ -3431,10 +3453,17 @@ fn vertical_label(text: &str, color: Hsla, window: &mut Window) -> impl IntoElem
     const BREADTH: f32 = 16.0;
     // Where the line's baseline is across the label: ascenders go left of it, descenders right.
     const BASELINE: f32 = 12.0;
+    // What draws the SVG looks fonts up by the names in their files, which has none for macOS's
+    // system font under the name AppKit gives it.
+    let family = if cfg!(target_os = "macos") {
+        "Helvetica Neue"
+    } else {
+        theme::ui_font()
+    };
     let measure = |text: &str, window: &mut Window| {
         let run = TextRun {
             len: text.len(),
-            font: font(theme::ui_font()),
+            font: font(family),
             color,
             background_color: None,
             underline: None,
@@ -3472,7 +3501,7 @@ fn vertical_label(text: &str, color: Hsla, window: &mut Window) -> impl IntoElem
         .replace('"', "&quot;");
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{BREADTH}" height="{length}" viewBox="0 0 {BREADTH} {length}"><text transform="translate({BASELINE} {length}) rotate(-90)" font-family="{}" font-size="{SIZE}" fill="white">{escaped}</text></svg>"#,
-        theme::ui_font()
+        family
     );
     // The atlas keeps the drawn label under this key.
     let key = SharedString::from(format!("reframe/vertical-label/{svg}"));
@@ -3634,7 +3663,7 @@ fn follow_node_drag(shell: &Entity<Shell>, window: &mut Window, cx: &mut App) {
 pub fn open(controller: &Entity<Controller>, window_id: &str, shown: bool, cx: &mut App) {
     // On Linux a window in the tray has no window of GPUI's (see `Shell::put_away`): it opens
     // when it is shown. Without a tray it waits minimized. (Tests keep every window.)
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     let minimized = if !shown && !controller.read(cx).config().e2e {
         if platform::has_tray() {
             return;
@@ -3654,6 +3683,8 @@ pub fn open(controller: &Entity<Controller>, window_id: &str, shown: bool, cx: &
     // The state keeps whole windows, frame and all, as 0.x did; GPUI places client areas.
     let frame = platform::window_frame();
     let size_of = |bounds: reframe_core::state::Bounds| size(px(bounds.width as f32), px(bounds.height as f32));
+    #[cfg(target_os = "macos")]
+    let mut display_id = None;
     let window_bounds = match saved {
         Some((saved, maximized, fullscreen)) => {
             let client = frame.client_of(saved);
@@ -3661,6 +3692,22 @@ pub fn open(controller: &Entity<Controller>, window_id: &str, shown: bool, cx: &
                 point(px(saved.x as f32 + 40.0), px(saved.y as f32)),
                 gpui_kit::size(px((saved.width as f32 - 80.0).max(1.0)), px(30.0)),
             );
+            // GPUI places a window within a screen there, by its upper left corner and the size of
+            // its content.
+            #[cfg(target_os = "macos")]
+            let (on_screen, client) = match platform::screen_at(title_bar) {
+                Some((id, screen)) => {
+                    display_id = Some(id);
+                    let within = reframe_core::state::Bounds {
+                        x: saved.x - f64::from(f32::from(screen.origin.x)),
+                        y: saved.y - f64::from(f32::from(screen.origin.y)),
+                        ..client
+                    };
+                    (true, within)
+                }
+                None => (false, client),
+            };
+            #[cfg(not(target_os = "macos"))]
             let on_screen = cx
                 .displays()
                 .iter()
@@ -3696,6 +3743,8 @@ pub fn open(controller: &Entity<Controller>, window_id: &str, shown: bool, cx: &
     };
     let options = WindowOptions {
         window_bounds: Some(window_bounds),
+        #[cfg(target_os = "macos")]
+        display_id,
         show: shown,
         // Driven by a test, a window does not take the keyboard from whoever is working.
         focus: shown && !controller.read(cx).config().e2e,
@@ -3714,7 +3763,7 @@ pub fn open(controller: &Entity<Controller>, window_id: &str, shown: bool, cx: &
             move |window, cx| shell.update(cx, |shell, cx| shell.request_close(window, cx)).is_err()
         });
         cx.default_global::<Shells>().0.insert(window_id, shell.downgrade());
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         if minimized {
             window.minimize_window();
         }

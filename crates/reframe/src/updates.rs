@@ -10,6 +10,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "macos"))]
 use std::process::{Command, Stdio};
 
 use base64::Engine;
@@ -27,7 +28,7 @@ pub enum UpdateMode {
     None,
     /// Downloads them and installs them on quit (an installed copy).
     Install,
-    /// Tells about a newer version, to be downloaded by hand (the portable copy).
+    /// Tells about a newer version, to be downloaded by hand (the portable copy, and macOS).
     Notify,
 }
 
@@ -63,9 +64,11 @@ pub struct Feed {
 const MAX_INSTALLER: u64 = 1024 * 1024 * 1024;
 
 /// What a release says about its update, as electron-builder named it: the Windows installer's,
-/// or the Linux AppImage's (0.x copies read the same files).
+/// or the Linux AppImage's (0.x copies read the same files), or the macOS disk image's.
 pub const LATEST_YML: &str = if cfg!(windows) {
     "latest.yml"
+} else if cfg!(target_os = "macos") {
+    "latest-mac.yml"
 } else {
     "latest-linux.yml"
 };
@@ -228,7 +231,7 @@ pub fn run_installer(installer: &Path, restart: bool, fake: Option<(&str, &str)>
 /// Puts a downloaded AppImage in the place of the running one (`APPIMAGE`), as electron-updater
 /// did for 0.x (see [`reframe_core::updates::app_image_destination`]), and says where it went.
 /// `restart`: starts it ("Restart to update"); it waits for this reframe to be gone. Linux.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn install_app_image(downloaded: &Path, running: &Path, restart: bool) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;

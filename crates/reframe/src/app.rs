@@ -118,6 +118,14 @@ impl CopyKind {
         if cfg!(debug_assertions) {
             return CopyKind::Development;
         }
+        // The app in its bundle, wherever it was moved.
+        if cfg!(target_os = "macos") {
+            return if exe.parent().is_some_and(|folder| folder.ends_with("Contents/MacOS")) {
+                CopyKind::Installed
+            } else {
+                CopyKind::Release
+            };
+        }
         if cfg!(not(windows)) {
             return if std::env::var_os("APPIMAGE").is_some_and(|image| !image.is_empty()) {
                 CopyKind::Installed
@@ -159,7 +167,8 @@ impl Config {
             None if cfg!(windows) => set("APPDATA")
                 .map_or_else(|| home.join("AppData").join("Roaming"), PathBuf::from)
                 .join(PROFILE_FOLDER),
-            // Where Electron kept 0.x's profile on Linux.
+            // Where Electron kept 0.x's profile on macOS, and on Linux.
+            None if cfg!(target_os = "macos") => home.join("Library").join("Application Support").join(PROFILE_FOLDER),
             None => set("XDG_CONFIG_HOME")
                 .map_or_else(|| home.join(".config"), PathBuf::from)
                 .join(PROFILE_FOLDER),
@@ -436,8 +445,8 @@ impl Controller {
 
         // The end-to-end tests leave the system alone.
         let starts_with_system = !config.e2e && crate::platform::starts_with_system(&config.app_id);
-        // On Linux the entry names the file to start, which an AppImage's update can move: it is
-        // written anew at each start.
+        // On Linux and macOS the entry names the file to start, which can have moved (an AppImage's
+        // update, the user): it is written anew at each start.
         if starts_with_system
             && cfg!(not(windows))
             && let Err(error) = crate::platform::set_start_with_system(&config.app_id, true)
@@ -1434,6 +1443,10 @@ impl Controller {
                 this.log.info("reframe stopped", None);
             });
             crate::platform::remove_tray_icon();
+            #[cfg(target_os = "macos")]
+            if crate::platform::finish_ending() {
+                return;
+            }
             cx.update(|cx| cx.quit());
         })
         .detach();

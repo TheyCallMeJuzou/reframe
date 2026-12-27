@@ -356,6 +356,8 @@ fn a_window_opens_as_big_as_it_was_left() {
             frame_width > 0.0 && frame_height > 20.0,
             "a frame with a title bar: {frame}"
         );
+    } else if cfg!(target_os = "macos") {
+        assert!(frame_width == 0.0 && frame_height > 20.0, "a title bar: {frame}");
     } else {
         assert_eq!(frame, json!([0.0, 0.0]));
     }

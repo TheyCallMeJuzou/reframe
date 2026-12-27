@@ -196,14 +196,38 @@ fn waiting() -> Waiting {
     )
 }
 
-#[cfg(not(windows))]
+/// What `ps` says of a process, in UTC and the C locale; nothing once it is gone.
+#[cfg(target_os = "macos")]
+fn ps(pid: u32, field: &str) -> String {
+    let output = std::process::Command::new("ps")
+        .args(["-o", &format!("{field}="), "-p", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .env("TZ", "UTC")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+#[cfg(target_os = "macos")]
+fn alive(pid: u32) -> bool {
+    let state = ps(pid, "stat");
+    !state.is_empty() && !state.starts_with('Z')
+}
+
+/// When macOS says the process started, as Claude Code's registry has it.
+#[cfg(target_os = "macos")]
+fn process_start(pid: u32) -> String {
+    ps(pid, "lstart")
+}
+
+#[cfg(target_os = "linux")]
 fn alive(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .is_ok_and(|stat| stat.rsplit_once(") ").is_some_and(|(_, rest)| !rest.starts_with('Z')))
 }
 
 /// When Linux says the process started (clock ticks after boot), as Claude Code's registry has it.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn process_start(pid: u32) -> String {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
     let (_, rest) = stat.rsplit_once(") ").unwrap();

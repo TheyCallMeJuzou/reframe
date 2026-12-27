@@ -390,7 +390,7 @@ impl Shell {
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let modifiers = event.modifiers();
-                this.click_project_row(&click, modifiers.shift, modifiers.control, cx);
+                this.click_project_row(&click, modifiers.shift, crate::keys::command(&modifiers), cx);
             }))
             .on_mouse_down(
                 MouseButton::Right,

@@ -351,7 +351,7 @@ impl TerminalView {
     }
 
     /// Text is pasted as text and copied files as their paths. An image is saved and pasted as
-    /// its path on Windows; on Linux Claude Code reads it from the clipboard itself, on Ctrl+V
+    /// its path on Windows; on Linux and macOS Claude Code reads it from the clipboard itself, on Ctrl+V
     /// (as with 0.x).
     fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(item) = crate::clipboard::read(cx) else {
@@ -359,6 +359,16 @@ impl TerminalView {
             return;
         };
         let bracketed = self.mode().contains(TermMode::BRACKETED_PASTE);
+        // The Finder adds a copied file's name as text, and only that: there the files come first.
+        #[cfg(target_os = "macos")]
+        for entry in item.entries() {
+            if let ClipboardEntry::ExternalPaths(paths) = entry
+                && !paths.paths().is_empty()
+            {
+                self.type_paths(paths.paths(), cx);
+                return;
+            }
+        }
         // Text first. (GPUI's `text()` would also give copied files' paths as text, unquoted and
         // run together: they are typed as paths below.)
         let text: String = item
@@ -454,7 +464,9 @@ impl TerminalView {
         let m = keystroke.modifiers;
         let key = keystroke.key.as_str();
 
-        if m.control && !m.alt && !m.platform {
+        // On macOS these are Command's, and all of Ctrl's keys the program's (Claude Code pastes a
+        // picture on Ctrl+V itself).
+        if crate::keys::command(&m) && !m.alt && !(m.control && m.platform) {
             let handled = match (key, m.shift) {
                 ("d", true) => {
                     self.dump();
@@ -649,8 +661,8 @@ impl TerminalView {
 
     fn on_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         let Some(layout) = self.layout else { return };
-        // With Ctrl the wheel changes the text size; the window sees to that.
-        if event.modifiers.control {
+        // With Ctrl (Command on macOS) the wheel changes the text size; the window sees to that.
+        if crate::keys::command(&event.modifiers) {
             return;
         }
         let lines = match event.delta {

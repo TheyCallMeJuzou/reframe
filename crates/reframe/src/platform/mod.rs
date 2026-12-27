@@ -1,15 +1,23 @@
 //! What reframe asks of the system itself, beyond what GPUI offers: windows hidden and shown,
 //! the tray icon with its menu, one reframe per profile, being told when the system goes down,
-//! and starting with the system. `win32.rs` and `linux.rs` do it for their system, with the same
-//! functions; what both share is here.
+//! and starting with the system. `win32.rs`, `linux.rs` and `macos.rs` do it for their system, with
+//! the same functions (`unix.rs` has what the last two share); what all of them share is here.
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(unix)]
+mod unix;
 #[cfg(windows)]
 mod win32;
 
 #[cfg(target_os = "linux")]
 pub use linux::*;
+#[cfg(target_os = "macos")]
+pub use macos::*;
+#[cfg(unix)]
+pub use unix::*;
 #[cfg(windows)]
 pub use win32::*;
 
@@ -23,7 +31,9 @@ pub enum TrayEvent {
     /// reframe was started a second time: the windows are shown. `build` is 1 for a development
     /// build and 2 for an installed one.
     Reveal { build: usize },
-    /// The system shuts down, restarts or logs the user off.
+    /// The system shuts down, restarts or logs the user off. (macOS asks reframe to quit then, and
+    /// waits for it.)
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     SystemEnding,
     /// The installer (or updater) asks reframe to quit.
     Quit,
@@ -52,7 +62,7 @@ pub enum TrayEntry {
 }
 
 /// An entry of a window's context menu (a tile's, a group's, the session list's), as the
-/// system shows it: 0.x's menus were the system's too. (On Linux the windows draw their menus.)
+/// system shows it: 0.x's menus were the system's too. (On Linux and macOS the windows draw their menus.)
 #[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Debug)]
 pub struct ContextEntry {

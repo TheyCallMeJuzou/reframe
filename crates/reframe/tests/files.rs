@@ -109,7 +109,9 @@ fn dropping_files_and_pasting_text_files_and_pictures() {
         send(app, &alpha);
     };
     paste(&mut app, json!({ "text": "pasted words", "image": true }));
-    paste(&mut app, json!({ "text": "", "files": [copied] }));
+    // (The Finder has a copied file's name as text next to it.)
+    let beside = if cfg!(target_os = "macos") { "shot.png" } else { "" };
+    paste(&mut app, json!({ "text": beside, "files": [copied] }));
     paste(&mut app, json!({ "text": "", "image": true }));
     let pasted = wait_prompts(&setup, &claude_id, 4);
     assert_eq!(pasted[1], "pasted words");

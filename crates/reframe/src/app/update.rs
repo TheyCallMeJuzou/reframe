@@ -33,6 +33,8 @@ pub struct Updates {
 impl Updates {
     pub fn new(config: &Config) -> Updates {
         let mode = match config.copy {
+            // The macOS app is not signed, so it does not replace itself.
+            CopyKind::Installed if cfg!(target_os = "macos") => UpdateMode::Notify,
             CopyKind::Installed => UpdateMode::Install,
             CopyKind::Portable => UpdateMode::Notify,
             CopyKind::Development | CopyKind::Release => UpdateMode::None,
@@ -204,7 +206,7 @@ impl Controller {
             "installing the update",
             Some(json!({ "version": ready.version, "restart": restart })),
         );
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         {
             // The AppImage takes the place of the running one (an installed copy on Linux is an
             // AppImage: see `CopyKind::of`).

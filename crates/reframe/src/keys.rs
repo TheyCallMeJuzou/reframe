@@ -3,14 +3,26 @@
 //! `reframe_core::shortcuts` speaks of keys as the browser does (the Electron version's
 //! `KeyboardEvent`); this names GPUI's keys that way.
 
-use gpui_kit::Keystroke;
+use gpui_kit::{Keystroke, Modifiers};
 use reframe_core::i18n::{Locale, t};
 use reframe_core::shortcuts::{Keys, ModifierWords, Shortcut, shortcut_for, shortcut_label};
+
+/// Whether shortcuts are the Mac's: Command in the place of Ctrl.
+const MAC: bool = cfg!(target_os = "macos");
+
+/// Whether the key that makes shortcuts is held: Command on macOS, else Ctrl.
+pub fn command(modifiers: &Modifiers) -> bool {
+    if MAC { modifiers.platform } else { modifiers.control }
+}
 
 /// The shortcut a key press means, if any.
 pub fn shortcut_of(keystroke: &Keystroke) -> Option<Shortcut> {
     let modifiers = keystroke.modifiers;
     let key = keystroke.key.as_str();
+    // The Mac's own for full screen (F11 shows the desktop there, unless the user changed that).
+    if MAC && key == "f" && modifiers.control && modifiers.platform && !modifiers.shift && !modifiers.alt {
+        return Some(Shortcut::ToggleFullscreen);
+    }
     let code = match key {
         "left" => "ArrowLeft".to_owned(),
         "right" => "ArrowRight".to_owned(),
@@ -36,11 +48,12 @@ pub fn shortcut_of(keystroke: &Keystroke) -> Option<Shortcut> {
             shift: modifiers.shift,
             alt: modifiers.alt,
         },
-        false,
+        MAC,
     )
 }
 
-/// How a shortcut is written in hints: "Ctrl+Shift+T", or "Ctrl+," without Shift.
+/// How a shortcut is written in hints: "Ctrl+Shift+T", or "Ctrl+," without Shift ("⌘⇧T" and "⌘,"
+/// on macOS).
 pub fn label(locale: Locale, key: &str, shift: bool) -> String {
     let word = |key: &str| t(locale, key, &[]).unwrap_or_default();
     let (ctrl, shift_word) = (word("keys.ctrl"), word("keys.shift"));
@@ -50,23 +63,24 @@ pub fn label(locale: Locale, key: &str, shift: bool) -> String {
             ctrl: &ctrl,
             shift: &shift_word,
         },
-        false,
+        MAC,
         shift,
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::Modifiers;
     use reframe_core::focus_nav::Direction;
     use reframe_core::shortcuts::TextSizeChange;
 
     use super::*;
 
-    fn press(key: &str, control: bool, shift: bool) -> Option<Shortcut> {
+    /// A key with the one that makes shortcuts (Ctrl, or Command on macOS) held or not.
+    fn press(key: &str, command: bool, shift: bool) -> Option<Shortcut> {
         shortcut_of(&Keystroke {
             modifiers: Modifiers {
-                control,
+                control: command && !MAC,
+                platform: command && MAC,
                 shift,
                 ..Modifiers::default()
             },

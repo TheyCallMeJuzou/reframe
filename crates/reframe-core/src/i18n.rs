@@ -30,8 +30,8 @@ impl Locale {
 
 /// How many messages there are (`en` and `de` have the same keys): 0.x's 215, and the long
 /// "… ago" times it took from the system; and
-/// the Projects view's.
-pub const MESSAGE_COUNT: usize = 248;
+/// the Projects view's; and the macOS menu bar's.
+pub const MESSAGE_COUNT: usize = 255;
 
 #[rustfmt::skip]
 static EN: [(&str, &str); MESSAGE_COUNT] = [
@@ -283,6 +283,13 @@ static EN: [(&str, &str); MESSAGE_COUNT] = [
     ("notify.doneBody", "Claude finished responding."),
     ("notify.waiting", "{label} needs you"),
     ("notify.waitingBody", "Claude is waiting for your input."),
+    ("macos.settings", "Settings…"),
+    ("macos.hide", "Hide reframe"),
+    ("macos.hideOthers", "Hide Others"),
+    ("macos.showAll", "Show All"),
+    ("macos.window", "Window"),
+    ("macos.minimize", "Minimize"),
+    ("macos.closeWindow", "Close Window"),
 ];
 
 #[rustfmt::skip]
@@ -535,6 +542,31 @@ static DE: [(&str, &str); MESSAGE_COUNT] = [
     ("notify.doneBody", "Claude hat geantwortet."),
     ("notify.waiting", "{label} wartet auf dich"),
     ("notify.waitingBody", "Claude braucht deine Eingabe."),
+    ("macos.settings", "Einstellungen …"),
+    ("macos.hide", "reframe ausblenden"),
+    ("macos.hideOthers", "Andere ausblenden"),
+    ("macos.showAll", "Alle einblenden"),
+    ("macos.window", "Fenster"),
+    ("macos.minimize", "Im Dock ablegen"),
+    ("macos.closeWindow", "Fenster schließen"),
+];
+
+/// What macOS says otherwise, in English and German: it has no tray but a menu bar, Command in the
+/// place of Ctrl, and a full screen key of its own.
+#[rustfmt::skip]
+static ON_MACOS: [(&str, &str, &str); 12] = [
+    ("settings.snapHint", "While dragging, a separator lines up with the others. Hold Option to place it freely.", "Beim Ziehen richtet sich eine Trennlinie an den anderen aus. Mit gedrückter Wahltaste (⌥) setzt du sie frei."),
+    ("keys.ctrl", "⌘", "⌘"),
+    ("list.openHint", "Click to open here, or drag onto a tile. Shift/⌘-click selects several, right-click for more.", "Klicken zum Öffnen hier, oder auf eine Kachel ziehen. Umschalt/⌘-Klick wählt mehrere, Rechtsklick für mehr."),
+    ("projects.openHint", "Click to open. Shift/⌘-click selects several, right-click for more.", "Klicken zum Öffnen. Umschalt/⌘-Klick wählt mehrere, Rechtsklick für mehr."),
+    ("fullscreen.hint", "Press ⌃⌘F to exit full screen", "⌃⌘F beendet den Vollbildmodus"),
+    ("settings.autostartHint", "When you log in, reframe starts in the menu bar with its windows hidden and resumes your sessions in the background.", "Wenn du dich anmeldest, startet reframe in der Menüleiste mit verborgenen Fenstern und setzt deine Sessions im Hintergrund fort."),
+    ("settings.closeWindowKeep", "Keeps them running in the menu bar", "Lässt sie in der Menüleiste weiterlaufen"),
+    ("closeWindow.detail", "Ended, they stay in the session list and the window closes for good. Kept, they go on running and the window waits in the menu bar.", "Beendet bleiben sie in der Session-Liste, und das Fenster schließt sich ganz. Behalten laufen sie weiter, und das Fenster wartet in der Menüleiste."),
+    ("closeWindow.keep", "Keep in the menu bar", "In der Menüleiste behalten"),
+    ("otherBuild.detail", "To use the other one, quit this one (⌘Q) and start it again.", "Um die andere zu nutzen, beende diese (⌘Q) und starte die andere erneut."),
+    ("olderRunning.message", "The older reframe runs with the same sessions and windows. Quit it first (menu bar, \"Quit reframe\"), then start reframe again.", "Das ältere reframe läuft mit denselben Sessions und Fenstern. Beende es zuerst (Menüleiste, \"reframe beenden\") und starte reframe dann erneut."),
+    ("update.availableBody", "Click to download the new version.", "Klicke, um die neue Version herunterzuladen."),
 ];
 
 /// The name of a message, known to be one of the English table's (the original's `keyof typeof en`).
@@ -620,6 +652,11 @@ pub fn t(locale: Locale, key: &str, params: &[(&str, &str)]) -> Option<String> {
 
 /// `dictionaries[locale][key] ?? en[key]`.
 fn template(locale: Locale, key: MessageKey) -> &'static str {
+    if cfg!(target_os = "macos")
+        && let Some((_, en, de)) = ON_MACOS.iter().find(|(name, ..)| *name == key.0)
+    {
+        return if locale == Locale::De { de } else { en };
+    }
     let table = match locale {
         Locale::En => &EN,
         Locale::De => &DE,
@@ -701,7 +738,9 @@ mod tests {
         assert!(linux.iter().all(|name| MessageKey::new(name).is_some()));
         let projects = keys().filter(|key| key.as_str().starts_with("projects.")).count();
         assert_eq!(projects, 21);
-        let all = 215 + ago + linux.len() + projects;
+        let macos = keys().filter(|key| key.as_str().starts_with("macos.")).count();
+        assert_eq!(macos, 7);
+        let all = 215 + ago + linux.len() + projects + macos;
         assert_eq!(EN.len(), all);
         assert_eq!(DE.len(), all);
         assert_eq!(keys().count(), all);
@@ -717,6 +756,14 @@ mod tests {
         assert!(missing_in_english.is_empty(), "no English text: {missing_in_english:?}");
         // The same order too, so the tables read side by side.
         assert_eq!(english, german);
+    }
+
+    #[test]
+    fn what_macos_says_otherwise_has_a_message_to_replace() {
+        for (name, en, de) in &ON_MACOS {
+            assert!(has(name), "{name}");
+            assert!(!en.contains('{') && !de.contains('{'), "{name} takes no parameters");
+        }
     }
 
     #[test]
@@ -825,7 +872,7 @@ mod tests {
         assert_eq!(key("status.busy").to_string(), "status.busy");
         assert_eq!(MessageKey::new("Status.busy"), None);
         assert_eq!(keys().next(), Some(key("toolbar.newSession")));
-        assert_eq!(keys().last(), Some(key("notify.waitingBody")));
+        assert_eq!(keys().last(), Some(key("macos.closeWindow")));
     }
 
     #[test]

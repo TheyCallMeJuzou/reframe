@@ -3,8 +3,8 @@
 //! store; on Linux through ureq, with the proxy from the environment. Blocking: call it from a
 //! thread of its own.
 
-#[cfg(target_os = "linux")]
-pub use self::linux::get;
+#[cfg(unix)]
+pub use self::unix::get;
 #[cfg(windows)]
 pub use self::win32::get;
 
@@ -156,8 +156,8 @@ mod win32 {
     }
 }
 
-#[cfg(target_os = "linux")]
-mod linux {
+#[cfg(unix)]
+mod unix {
     use std::io::{Read, Write};
     use std::time::Duration;
 

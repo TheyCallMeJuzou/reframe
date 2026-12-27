@@ -44,7 +44,7 @@ fn windows_fonts() -> Fonts {
 
 /// What fontconfig gives for a generic family ("sans-serif", "monospace"), as Chromium drew 0.x's
 /// `system-ui` and `monospace` on Linux.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn fontconfig_match(generic: &str) -> Option<String> {
     let output = std::process::Command::new("fc-match")
         .args(["--format=%{family[0]}", generic])
@@ -65,7 +65,22 @@ pub fn choose_fonts(cx: &App) {
         let _ = cx;
         windows_fonts()
     };
-    #[cfg(not(windows))]
+    // The system's font for everything but the terminals, as 0.x's `system-ui`; for those the first
+    // installed of 0.x's (Menlo is on every Mac).
+    #[cfg(target_os = "macos")]
+    let fonts = {
+        let installed = cx.text_system().all_font_names();
+        Fonts {
+            ui: ".SystemUIFont".into(),
+            terminal: ["Cascadia Mono", "Cascadia Code", "SF Mono"]
+                .into_iter()
+                .find(|name| installed.iter().any(|font| font == name))
+                .unwrap_or("Menlo")
+                .into(),
+            symbols: vec!["Apple Symbols".into()],
+        }
+    };
+    #[cfg(target_os = "linux")]
     let fonts = {
         let installed = cx.text_system().all_font_names();
         let have = |name: &str| installed.iter().any(|font| font == name);

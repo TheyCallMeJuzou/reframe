@@ -790,7 +790,7 @@ impl SettingsForm {
             self.set(cx, move |preferences| preferences.claude_bin = Some(file));
             return;
         }
-        // Linux has no file types for programs: any file can be one.
+        // Linux and macOS have no file types for programs: any file can be one.
         #[cfg(windows)]
         {
             let locale = self.controller.read(cx).locale();
@@ -968,7 +968,10 @@ impl Render for SettingsForm {
                             .child(claude_path),
                     )
             })
-            .child(below(hint(text("settings.claudeHint"))))
+            // About WSL, which a Mac has not.
+            .when(cfg!(not(target_os = "macos")), |this| {
+                this.child(below(hint(text("settings.claudeHint"))))
+            })
             .child(setting(
                 text("settings.defaultModel"),
                 div().w(px(160.0)).child(

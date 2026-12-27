@@ -22,10 +22,10 @@ use crate::window::{self, Shell};
 const WINDOW: u32 = 1000;
 /// Saved workspaces, by their place in the state.
 const WORKSPACE: u32 = 2000;
-const NEW_SESSION: u32 = 1;
-const NEW_WINDOW: u32 = 2;
-const ABOUT: u32 = 3;
-const QUIT: u32 = 4;
+pub const NEW_SESSION: u32 = 1;
+pub const NEW_WINDOW: u32 = 2;
+pub const ABOUT: u32 = 3;
+pub const QUIT: u32 = 4;
 /// "Restart to update", or in the portable copy "Download reframe X".
 const UPDATE: u32 = 5;
 
@@ -250,6 +250,11 @@ fn refresh_with(controller: &Entity<Controller>, badges: &mut Option<HashMap<Str
         .try_global::<Badges>()
         .map(|badges| badges.0.clone())
         .unwrap_or_default();
+    // macOS has one icon for all windows.
+    #[cfg(target_os = "macos")]
+    if !off {
+        platform::set_dock_badge(counts.iter().map(|(_, count)| count).sum());
+    }
     for (id, count) in &counts {
         if shown.get(id).copied().unwrap_or(0) == *count || off {
             continue;
@@ -265,7 +270,7 @@ fn refresh_with(controller: &Entity<Controller>, badges: &mut Option<HashMap<Str
 }
 
 /// Shows the first window and does something in it.
-fn in_first_window(
+pub fn in_first_window(
     controller: &Entity<Controller>,
     cx: &mut App,
     run: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
