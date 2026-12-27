@@ -35,7 +35,7 @@ The app gets an ad-hoc signature, without which Apple silicon starts nothing; ma
 
 ## Website
 
-The website ([theycallmejuzou.github.io/reframe](https://theycallmejuzou.github.io/reframe/)) is the plain HTML and CSS in `site/`: the home page, the downloads, and the code signing policy with the privacy policy. `scripts/site.mjs` builds it into `_site/` with the pictures from `docs/` and points the download buttons at the files of the latest release; a file that release does not have (the macOS downloads of 0.10) is taken from the newest release that has it (`node scripts/site.mjs`, then serve `_site/` to look at it). The [Pages workflow](../.github/workflows/pages.yml) publishes it when `site/`, the pictures or the script change on `main`, and when a release is published (GitHub Settings → Pages → Source: GitHub Actions).
+The website ([theycallmejuzou.github.io/reframe](https://theycallmejuzou.github.io/reframe/)) is the plain HTML and CSS in `site/`: the home page, the downloads, and the code signing policy with the privacy policy. `scripts/site.mjs` builds it into `_site/` with the pictures from `docs/` and points the download buttons at the files of the latest release; a file that release does not have is taken from the newest release that has it (`node scripts/site.mjs`, then serve `_site/` to look at it). The [Pages workflow](../.github/workflows/pages.yml) publishes it when `site/`, the pictures or the script change on `main`, and when a release is published (GitHub Settings → Pages → Source: GitHub Actions).
 
 The code signing policy and the privacy policy are in two places, the README and `site/code-signing.html` (the downloads page sums them up): change them together.
 

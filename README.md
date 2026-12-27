@@ -22,10 +22,9 @@
 
 ---
 
-reframe is a native app for Windows and Linux (Rust, no web view): it starts in a fraction of a second and needs a
+reframe is a native app for Windows, macOS and Linux (Rust, no web view): it starts in a fraction of a second and needs a
 fraction of what the 0.x versions, built with Electron, needed: on Windows 23 MB of memory instead of 161 MB with three
-sessions and 32 MB on disk instead of 340 MB, on Linux an AppImage of 19 MB instead of 128 MB. macOS stays on
-[0.10](https://github.com/TheyCallMeJuzou/reframe/releases?q=v0.10) for now.
+sessions and 32 MB on disk instead of 340 MB, on Linux an AppImage of 19 MB instead of 128 MB.
 
 ## What it does
 
@@ -60,7 +59,7 @@ sessions and 32 MB on disk instead of 340 MB, on Linux an AppImage of 19 MB inst
 
 ## Keyboard shortcuts
 
-Everything else goes to Claude Code as usual.
+On macOS it is ⌘ in the place of Ctrl, and ⌃⌘F for full screen; Ctrl+C and Ctrl+V go to Claude Code there. Everything else goes to Claude Code as usual.
 
 | Shortcut               | What it does                                                                                             |
 | ---------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -82,7 +81,7 @@ Everything else goes to Claude Code as usual.
 
 ## Install
 
-Download reframe from the [website](https://theycallmejuzou.github.io/reframe/download.html) or [Releases](https://github.com/TheyCallMeJuzou/reframe/releases). You need [Claude Code](https://claude.com/claude-code) installed and logged in (`claude` on your `PATH`), and Windows 10 or 11, or Linux on x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later; Wayland or X11). On Windows, sessions in a WSL folder use the Claude Code installed in that distribution instead.
+Download reframe from the [website](https://theycallmejuzou.github.io/reframe/download.html) or [Releases](https://github.com/TheyCallMeJuzou/reframe/releases). You need [Claude Code](https://claude.com/claude-code) installed and logged in (`claude` on your `PATH`), and Windows 10 or 11, a Mac with Apple silicon and macOS 13 or newer, or Linux on x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later; Wayland or X11). On Windows, sessions in a WSL folder use the Claude Code installed in that distribution instead.
 
 The builds are not code-signed yet, so the first start needs a confirmation:
 
@@ -90,7 +89,7 @@ The builds are not code-signed yet, so the first start needs a confirmation:
 - **Windows, portable** (`reframe-<version>-win-portable.zip`): unpack it anywhere (a USB stick, say) and start `reframe.exe`. It keeps its sessions, windows and settings in the folder `data` next to it and runs apart from an installed reframe. Both use the same Claude Code, though: sessions one of them runs show in the other as running elsewhere, and opening one there takes it over (after asking). It does not update itself: it tells you when there is a new version to download; to move to it, put the old copy's `data` folder next to the new `reframe.exe`. If you let it start with the system and move the folder later, turn that on again. Before unpacking, right-click the ZIP → _Properties_ → tick _Unblock_: otherwise Windows marks every unpacked file as downloaded, and SmartScreen asks on the first start.
 - **Linux** (`reframe-<version>-x86_64.AppImage`): make it executable (`chmod +x`) and start it. It updates itself; an AppImage of 0.x updates to 1.1 by itself, keeping your sessions, windows and settings (`~/.config/reframe`). The tray needs a desktop that has one (KDE, Xfce, Ubuntu's GNOME; plain GNOME with its AppIndicator extension).
 - **Linux, Debian package** (`reframe_<version>_amd64.deb`): `sudo apt install ./reframe_<version>_amd64.deb`, also over 0.x's. It is updated by installing the next one.
-- **macOS**: reframe 0.10 (the Electron version), from its [release](https://github.com/TheyCallMeJuzou/reframe/releases?q=v0.10). It does not update to 1.x.
+- **macOS** (`reframe-<version>-arm64.dmg`, for Apple silicon): open it and drag reframe into Applications, also over 0.10 (quit that first; your sessions, windows and settings stay). macOS blocks the first start: allow it in _System Settings_ → _Privacy & Security_ → _Open Anyway_ (or `xattr -dr com.apple.quarantine /Applications/reframe.app`). It tells you when there is a new version to download.
 
 ### Uninstall
 
@@ -99,7 +98,7 @@ If you let reframe start with the system, the uninstaller takes it out again. re
 - **Windows**: _Settings_ → _Apps_ → _Installed apps_ → reframe → _Uninstall_. Your sessions, windows and settings stay in `%APPDATA%\reframe`; delete that folder to remove them too.
 - **Windows, portable**: quit reframe and delete its folder (its data is inside).
 - **Linux**: turn off _Start with the system_ in Settings first, then delete the AppImage, or remove the package (`sudo apt remove reframe`). Your sessions, windows and settings stay in `~/.config/reframe`; delete that folder to remove them too.
-- **macOS** (0.10): see the [0.10 README](https://github.com/TheyCallMeJuzou/reframe/tree/v0.10.0#uninstall).
+- **macOS**: turn off _Start with the system_ in Settings first, then quit reframe and move it from Applications to the Trash. Your sessions, windows and settings stay in `~/Library/Application Support/reframe`; delete that folder to remove them too.
 
 ## Code signing policy
 

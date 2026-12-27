@@ -1,7 +1,7 @@
 // Builds the website (site/, published on GitHub Pages by .github/workflows/pages.yml) into a folder: the pages, the
 // pictures they use from docs/ (kept there once, for the README too), and the download buttons pointed at the files
 // of the newest release, which it asks GitHub for (with GH_TOKEN, if set). A button whose file that release does not
-// have points at the newest earlier release that has it (macOS and Linux stay on 0.10 while 1.x is Windows only), or
+// have points at the newest earlier release that has it (as macOS stayed on 0.10 until 1.2), or
 // else keeps its link to the release page.
 // node scripts/site.mjs [output folder, default _site]
 import fs from 'node:fs';

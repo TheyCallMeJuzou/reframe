@@ -38,7 +38,7 @@
           data-release
           >release notes</a
         >). You need Claude Code installed and logged in (<code>claude</code> on your <code>PATH</code>). From version
-        1.0 on, reframe is a native app, for Windows and (from 1.1 on) Linux; macOS keeps version 0.10 for now.
+        1.0 on, reframe is a native app, for Windows, Linux (from 1.1 on) and macOS (from 1.2 on).
       </p>
 
       <div class="downloads">
@@ -70,7 +70,7 @@
           </div>
         </section>
         <section class="platform">
-          <h3>macOS <small>(version 0.10)</small></h3>
+          <h3>macOS</h3>
           <div class="file">
             <a
               class="button primary"
@@ -78,7 +78,7 @@
               data-asset="reframe-{version}-arm64.dmg"
               >Disk image (.dmg)</a
             >
-            <p>For Apple silicon. Built with Electron in CI, not tested yet. Does not update to 1.x.</p>
+            <p>For Apple silicon, macOS 13 or newer. Drag reframe into Applications. Tells you about new versions.</p>
           </div>
         </section>
         <section class="platform">
@@ -132,7 +132,10 @@
           and settings (<code>~/.config/reframe</code>); a Debian package is updated by installing the new one over it.
           Quit 0.10 before you start 1.1 by hand.
         </li>
-        <li><strong>macOS</strong> stays on 0.10, which does not update to 1.x.</li>
+        <li>
+          <strong>macOS</strong>: 0.10 does not look for updates. Quit it and drag the new reframe into Applications in
+          its place; your sessions, windows and settings stay (<code>~/Library/Application Support/reframe</code>).
+        </li>
       </ul>
 
       <h2 id="install">The first start</h2>
@@ -153,16 +156,17 @@
           AppIndicator extension); without one, a window you close but keep is minimized instead.
         </li>
         <li>
-          <strong>macOS</strong> (0.10): drag reframe into Applications, then right-click it → <em>Open</em> the first time (or
-          <code>xattr -dr com.apple.quarantine /Applications/reframe.app</code>). Updates on macOS need a signed build,
-          so for now update by downloading the new version.
+          <strong>macOS</strong>: drag reframe into Applications and start it. macOS blocks the first start: allow it in
+          <em>System Settings</em> → <em>Privacy &amp; Security</em> → <em>Open Anyway</em> (or
+          <code>xattr -dr com.apple.quarantine /Applications/reframe.app</code>). Updating by itself would need a signed
+          build, so reframe tells you about a new version and you download it.
         </li>
       </ul>
 
       <h2 id="uninstall">Uninstall</h2>
       <p>
         If you let reframe start with the system, the Windows uninstaller takes that out again (before version 0.6.0,
-        turn it off first, in the tray menu); on Linux, turn it off in Settings before you remove reframe. reframe never changes Claude Code's own settings files, so there is
+        turn it off first, in the tray menu); on macOS and Linux, turn it off in Settings before you remove reframe. reframe never changes Claude Code's own settings files, so there is
         nothing to undo there.
       </p>
       <ul>
