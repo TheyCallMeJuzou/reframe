@@ -75,6 +75,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests (unit and end to end)
         run: cargo test --workspace
+      # An app that crashes leaves nothing in the tests' output: macOS writes down where it was.
+      - name: Crash reports
+        if: failure()
+        run: |
+          sleep 10
+          for report in ~/Library/Logs/DiagnosticReports/reframe*; do
+            [ -e "$report" ] && head -c 20000 "$report"
+          done
       - name: Disk image, tried out
         run: |
           scripts/package-macos.sh

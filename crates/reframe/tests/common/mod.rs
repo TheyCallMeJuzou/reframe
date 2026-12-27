@@ -135,11 +135,18 @@ impl Setup {
     pub fn launch_command(&self, mut command: Command, args: &[&str]) -> App {
         let port_file = self.path("user-data").join("e2e-port");
         let _ = std::fs::remove_file(&port_file);
-        let child = command.args(args).spawn().expect("the app did not start");
+        let mut child = command.args(args).spawn().expect("the app did not start");
         let port: u16 = wait_for("the app to be ready", || {
             std::fs::read_to_string(&port_file).ok()?.parse().ok()
         });
-        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        // Whether the app went or only its socket did is what a failure here has to tell.
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap_or_else(|error| {
+            std::thread::sleep(Duration::from_millis(300));
+            let app = child.try_wait();
+            let again = TcpStream::connect(("127.0.0.1", port)).map(|_| "connected");
+            let _ = child.kill();
+            panic!("no connection to port {port}: {error}; the app's exit: {app:?}; a second try: {again:?}")
+        });
         stream.set_read_timeout(Some(WAIT)).unwrap();
         // Commands are short and their answers awaited: sent at once.
         stream.set_nodelay(true).unwrap();
