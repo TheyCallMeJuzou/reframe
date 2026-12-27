@@ -124,13 +124,14 @@ Claude Code, which reframe starts for you, talks to Anthropic the way you have s
 
 ## Development
 
-reframe is written in Rust with [GPUI](https://www.gpui.rs/) (Zed's UI framework, through [gpui-kit](https://crates.io/crates/gpui-kit)) and [alacritty_terminal](https://crates.io/crates/alacritty_terminal). On Windows you need the stable MSVC Rust toolchain and the Visual Studio C++ build tools, and building the installer needs [NSIS](https://nsis.sourceforge.io/) 3. On Linux you need stable Rust and GPUI's build packages (on Debian and Ubuntu: `pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev`). The tests need Node.js (the fake `claude` is a script); on Linux they run in a display and a session bus of their own (`xvfb-run dbus-run-session -- cargo test --workspace`, as CI does).
+reframe is written in Rust with [GPUI](https://www.gpui.rs/) (Zed's UI framework, through [gpui-kit](https://crates.io/crates/gpui-kit)) and [alacritty_terminal](https://crates.io/crates/alacritty_terminal). On Windows you need the stable MSVC Rust toolchain and the Visual Studio C++ build tools, and building the installer needs [NSIS](https://nsis.sourceforge.io/) 3. On Linux you need stable Rust and GPUI's build packages (on Debian and Ubuntu: `pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev`). On macOS you need stable Rust and Apple's Command Line Tools (`xcode-select --install`). The tests need Node.js (the fake `claude` is a script); on Linux they run in a display and a session bus of their own (`xvfb-run dbus-run-session -- cargo test --workspace`, as CI does).
 
 ```sh
 cargo run                                # starts reframe (with your normal profile, see below)
 powershell -File scripts/check.ps1       # what has to pass before a push: format, clippy, all tests
 powershell -File scripts/package.ps1     # the installer, latest.yml and the portable ZIP, into dist/
 scripts/package-linux.sh                 # Linux: the AppImage, the .deb and latest-linux.yml, into dist/
+scripts/package-macos.sh                 # macOS: the disk image and latest-mac.yml, into dist/
 ```
 
 A development build uses the same profile as the installed reframe, and only one of them runs at a time. To keep experiments apart, give it another one: `REFRAME_USER_DATA=C:\temp\reframe-dev cargo run`, or `scripts\try-fake.ps1`, which starts it with fake sessions.
@@ -156,11 +157,12 @@ The app log is in the profile directory, under `logs/main.log`.
 ## How it works
 
 - **One process** owns the state (`state.json` in the profile, written atomically with a backup, the same format as 0.x), the windows and the sessions.
-- Each `claude` runs in a **pseudo console** (on Windows ConPTY, the one Windows Terminal ships, bundled with reframe; on Linux a pseudo terminal) and is read by [alacritty_terminal](https://crates.io/crates/alacritty_terminal); any window draws any session's screen, so tiles move between windows without restarting anything.
+- Each `claude` runs in a **pseudo console** (on Windows ConPTY, the one Windows Terminal ships, bundled with reframe; on Linux and macOS a pseudo terminal) and is read by [alacritty_terminal](https://crates.io/crates/alacritty_terminal); any window draws any session's screen, so tiles move between windows without restarting anything.
 - **Status** comes from Claude Code's HTTP hooks (passed per session with `--settings`, merged with your own hooks; your settings files are never changed) and from Claude Code's session registry.
-- **Questions and menus** are Windows' own: questions are task dialogs, as the message boxes of 0.x were, and right-click menus follow the system's light or dark mode. On Linux, where GPUI has neither, reframe draws them in the window.
+- **Questions and menus** are Windows' own: questions are task dialogs, as the message boxes of 0.x were, and right-click menus follow the system's light or dark mode. On Linux and macOS reframe draws them in the window.
 - **Around the window on Linux**: the tray icon is a StatusNotifierItem (as Electron's was), one reframe per profile is a lock and a socket in the user's runtime folder, starting with the system is an XDG autostart entry, and logind says when the system goes down.
-- **Taking over** a session that runs elsewhere ends it there the way you would (Ctrl+C; on Linux the SIGINT a terminal sends for it), then resumes it in reframe under the same session id. On Windows reframe follows window drags and new terminal windows (window events), maps consoles to their terminal windows, and finds a claude in WSL by the console of its terminal's `wsl.exe`, which reframe asks through the interop socket of claude's WSL session.
+- **Around the window on macOS**: AppKit's status item is the tray icon and the Dock icon carries the badge, starting with the system is a LaunchAgent, and a quit from the Dock or a logout waits until the sessions have ended. An app started from the Finder has none of the shell's environment, so reframe asks the login shell for it.
+- **Taking over** a session that runs elsewhere ends it there the way you would (Ctrl+C; on Linux and macOS the SIGINT a terminal sends for it), then resumes it in reframe under the same session id. On Windows reframe follows window drags and new terminal windows (window events), maps consoles to their terminal windows, and finds a claude in WSL by the console of its terminal's `wsl.exe`, which reframe asks through the interop socket of claude's WSL session.
 - GPUI's Windows backend is a copy with a few changes of reframe's (`vendor/gpui-pre-windows`, see its `REFRAME.md`): windows only draw when something changed, notifications play their sound, pictures dragged out of a browser are taken, terminal tabs dragged over reframe are noticed, and questions get their own title, command links and "Don't ask again".
 
 Design notes from the move to the native app, with measurements: [docs/FINDINGS.md](docs/FINDINGS.md).

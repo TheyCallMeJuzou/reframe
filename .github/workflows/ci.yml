@@ -1,7 +1,7 @@
-# Checks every push and pull request on Windows and Linux (macOS stays on 0.10.x for now): formatting, clippy,
-# the unit tests, the end-to-end tests (the app with a fake claude, driven over its test channel, and on
-# Windows through UI Automation too), the Windows installer, tried out under names of its own, and the Linux
-# AppImage and .deb as the release builds them.
+# Checks every push and pull request on Windows, Linux and macOS: formatting, clippy, the unit tests, the
+# end-to-end tests (the app with a fake claude, driven over its test channel, and on Windows through UI
+# Automation too), the Windows installer, tried out under names of its own, and the Linux AppImage and .deb and
+# the macOS disk image as the release builds them.
 name: CI
 
 on:
@@ -59,3 +59,23 @@ jobs:
           set +e
           APPIMAGE_EXTRACT_AND_RUN=1 dist/reframe-*-x86_64.AppImage --quit
           test $? -eq 1
+
+  macos:
+    # Apple silicon, as the release is.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests (unit and end to end)
+        run: cargo test --workspace
+      - name: Disk image, tried out
+        run: |
+          scripts/package-macos.sh
+          scripts/test-package-macos.sh
