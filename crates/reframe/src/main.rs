@@ -138,6 +138,9 @@ fn main() {
     #[cfg(target_os = "macos")]
     {
         platform::ask_before_ending();
+        if config.e2e {
+            platform::draw_covered_windows();
+        }
         application.on_reopen(menu::reopen);
     }
     application.run(move |cx| {

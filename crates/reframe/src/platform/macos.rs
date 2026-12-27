@@ -457,6 +457,30 @@ pub fn ask_before_ending() {
     }
 }
 
+/// Test hook: GPUI draws a window also while others cover it. macOS calls such a window not visible,
+/// and GPUI then stops drawing it, so tests that wait for a frame failed as soon as something was in
+/// front of theirs. Call before a window opens.
+pub fn draw_covered_windows() {
+    extern "C-unwind" fn visible(_: &AnyObject, _: Sel) -> usize {
+        // NSWindowOcclusionStateVisible
+        1 << 1
+    }
+    let Some(window) = AnyClass::get(c"GPUIWindow") else {
+        return;
+    };
+    // SAFETY: the function has the signature of `occlusionState` that is given with it.
+    unsafe {
+        let function =
+            std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel) -> usize, objc2::runtime::Imp>(visible);
+        objc2::ffi::class_addMethod(
+            std::ptr::from_ref(window).cast_mut(),
+            sel!(occlusionState),
+            function,
+            c"Q@:".as_ptr(),
+        );
+    }
+}
+
 /// reframe is done quitting. True: the system had asked for it and ends it now; else it is to be
 /// ended. Not from inside a GPUI update.
 pub fn finish_ending() -> bool {
