@@ -70,18 +70,6 @@ if (resumeId && !fs.existsSync(transcript(resumeId))) {
   process.stdout.write(`No conversation found with session ID: ${resumeId}\r\n`);
   exit(1);
 }
-writeRegistry('idle');
-if (procFolder) {
-  fs.mkdirSync(procFolder, { recursive: true });
-  // As /proc/<pid>/cmdline has it: the distribution's claude and its arguments, NUL-separated.
-  fs.writeFileSync(path.join(procFolder, 'cmdline'), ['/usr/local/bin/claude', ...args].join('\0'));
-  // Its parent (WSL's /init, or the shell it was typed into) and the interop socket of its WSL session.
-  fs.writeFileSync(path.join(procFolder, 'stat'), `${process.pid} (claude) S ${process.env.REFRAME_FAKE_PARENT ?? 1}`);
-  const interop = process.env.REFRAME_FAKE_INTEROP;
-  if (interop) fs.writeFileSync(path.join(procFolder, 'environ'), `HOME=/home/ann\0WSL_INTEROP=${interop}\0`);
-}
-process.stdout.write(`\x1b[1mFAKE CLAUDE\x1b[0m ${resumeId ? 'resumed' : 'new'} ${sessionId}\r\n> `);
-
 let line = '';
 // "/ask": like a permission prompt, the session waits for the user until the next Enter.
 let asking = false;
@@ -163,3 +151,17 @@ process.stdin.on('data', async (input) => {
     }
   }
 });
+
+// Only now, with Ctrl+C in its hands, does it say that it is there: a test that waits for "idle" may end it right away,
+// and until then Ctrl+C would just kill it.
+writeRegistry('idle');
+if (procFolder) {
+  fs.mkdirSync(procFolder, { recursive: true });
+  // As /proc/<pid>/cmdline has it: the distribution's claude and its arguments, NUL-separated.
+  fs.writeFileSync(path.join(procFolder, 'cmdline'), ['/usr/local/bin/claude', ...args].join('\0'));
+  // Its parent (WSL's /init, or the shell it was typed into) and the interop socket of its WSL session.
+  fs.writeFileSync(path.join(procFolder, 'stat'), `${process.pid} (claude) S ${process.env.REFRAME_FAKE_PARENT ?? 1}`);
+  const interop = process.env.REFRAME_FAKE_INTEROP;
+  if (interop) fs.writeFileSync(path.join(procFolder, 'environ'), `HOME=/home/ann\0WSL_INTEROP=${interop}\0`);
+}
+process.stdout.write(`\x1b[1mFAKE CLAUDE\x1b[0m ${resumeId ? 'resumed' : 'new'} ${sessionId}\r\n> `);
