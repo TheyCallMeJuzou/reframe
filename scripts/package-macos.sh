@@ -21,7 +21,15 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$dist"
 
+# The builder's folders, and with them the user's name, stay out of the app (panics name source files).
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$root=/reframe"
+export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$HOME=/home"
 cargo build --release -p reframe --target "$triple"
+if [ "$(strings -a "$target/$triple/release/reframe" | grep -cF "$HOME/")" != 0 ]; then
+  echo "the app names files in $HOME" >&2
+  exit 1
+fi
 
 # ---------- reframe.app ----------
 image="$work/image"
