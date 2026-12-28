@@ -68,7 +68,10 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, btree_map},
     ffi::c_void,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -98,6 +101,8 @@ struct DisplayLinkSubscriber {
     id: SubscriberId,
     frame_requests: DispatchRetained<DispatchSource>,
     signal: Arc<PlatformFrameSignal>,
+    /// reframe: see [`FrameDemand`].
+    wanted: Arc<AtomicBool>,
 }
 
 // SAFETY: Both fields wrapping raw pointers are refcounted handles to
@@ -152,6 +157,10 @@ unsafe extern "C" fn display_link_output_callback(
     let registry = lock_registry();
     if let Some(entry) = registry.displays.get(&display_id) {
         for subscriber in &entry.subscribers {
+            // reframe: an idle window is not woken.
+            if !subscriber.wanted.load(Ordering::Acquire) {
+                continue;
+            }
             if let Some(signal_at) = signal_at {
                 subscriber
                     .signal
@@ -193,6 +202,7 @@ fn subscribe(
     display_id: CGDirectDisplayID,
     frame_requests: DispatchRetained<DispatchSource>,
     signal: Arc<PlatformFrameSignal>,
+    wanted: Arc<AtomicBool>,
 ) -> Result<SubscriberId> {
     debug_assert_main_thread();
 
@@ -235,6 +245,7 @@ fn subscribe(
             id: subscriber_id,
             frame_requests,
             signal,
+            wanted,
         });
         let link_to_start = if entry.running {
             None
@@ -294,6 +305,42 @@ fn unsubscribe(display_id: CGDirectDisplayID, subscriber_id: SubscriberId) {
     }
 }
 
+/// reframe: whether a window wants frames, so that the display's link wakes the main thread only for
+/// one that does (upstream does it on every refresh). GPUI asks through the frame waker, as with the
+/// Metal link; a window that neither drew nor was asked for again for three refreshes is left alone.
+#[derive(Default)]
+pub struct FrameDemand {
+    wanted: Arc<AtomicBool>,
+    /// Since the current frame began: GPUI asked for another one, or drew.
+    busy: Cell<bool>,
+    idle_frames: Cell<u8>,
+}
+
+impl FrameDemand {
+    const IDLE_FRAMES: u8 = 3;
+
+    pub fn wake(&self) {
+        self.busy.set(true);
+        self.idle_frames.set(0);
+        self.wanted.store(true, Ordering::Release);
+    }
+
+    pub fn begin_frame(&self) {
+        self.busy.set(false);
+    }
+
+    pub fn end_frame(&self) {
+        if self.busy.get() {
+            return;
+        }
+        let idle = self.idle_frames.get() + 1;
+        self.idle_frames.set(idle.min(Self::IDLE_FRAMES));
+        if idle >= Self::IDLE_FRAMES {
+            self.wanted.store(false, Ordering::Release);
+        }
+    }
+}
+
 /// A window's `CAMetalDisplayLink`, shared with GPUI's frame waker so that a
 /// wake reaches the current link without taking the window's lock.
 ///
@@ -349,10 +396,15 @@ pub struct WindowFrameSource {
     frame_requests: DispatchRetained<DispatchSource>,
     registration: Option<(CGDirectDisplayID, SubscriberId)>,
     signal: Arc<PlatformFrameSignal>,
+    wanted: Arc<AtomicBool>,
 }
 
 impl WindowFrameSource {
-    pub fn new(data: *mut c_void, callback: extern "C" fn(*mut c_void)) -> Self {
+    pub fn new(
+        data: *mut c_void,
+        callback: extern "C" fn(*mut c_void),
+        demand: &FrameDemand,
+    ) -> Self {
         let frame_requests = unsafe {
             let frame_requests = DispatchSource::new(
                 &raw const _dispatch_source_type_data_add as *mut _,
@@ -371,13 +423,19 @@ impl WindowFrameSource {
             frame_requests,
             registration: None,
             signal: Arc::new(PlatformFrameSignal::new()),
+            wanted: demand.wanted.clone(),
         }
     }
 
     pub fn start(&mut self, display_id: CGDirectDisplayID) -> Result<()> {
         self.stop();
         let subscriber_id =
-            subscribe(display_id, self.frame_requests.clone(), self.signal.clone())?;
+            subscribe(
+                display_id,
+                self.frame_requests.clone(),
+                self.signal.clone(),
+                self.wanted.clone(),
+            )?;
         self.registration = Some((display_id, subscriber_id));
         Ok(())
     }

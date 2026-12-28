@@ -1,5 +1,5 @@
 use crate::{
-    BoolExt, MacDisplay, MetalFrames, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
+    BoolExt, FrameDemand, MacDisplay, MetalFrames, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
     TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
     ns_string, renderer,
@@ -658,6 +658,8 @@ struct MacWindowState {
     cursor_style: CursorStyle,
     cursor_visible: Arc<AtomicBool>,
     frame_source: FrameSource,
+    /// reframe: whether the window wants frames (see [`FrameDemand`]).
+    frame_demand: Rc<FrameDemand>,
     renderer: renderer::Renderer,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
@@ -860,8 +862,11 @@ impl MacWindowState {
                     return;
                 };
                 let data = self.native_view.as_ptr() as *mut c_void;
+                // Shown or activated: a first frame, whatever changed meanwhile.
+                self.frame_demand.wake();
+                let demand = &self.frame_demand;
                 frame_source
-                    .get_or_insert_with(|| WindowFrameSource::new(data, step))
+                    .get_or_insert_with(|| WindowFrameSource::new(data, step, demand))
                     .start(display_id)
                     .log_err();
             }
@@ -979,6 +984,8 @@ pub(crate) struct MacWindow(
     /// The Metal link's frame waker, kept outside the lock so waking never
     /// waits on it. `None` when a `CVDisplayLink` paces frames.
     Option<Rc<MetalFrames>>,
+    /// reframe: the same for the `CVDisplayLink`.
+    Rc<FrameDemand>,
 );
 
 impl MacWindow {
@@ -1108,7 +1115,12 @@ impl MacWindow {
             let native_view: *mut AnyObject = msg_send![native_view, initWithFrame: content_bounds];
             assert!(!native_view.is_null());
 
-            let metal_frames = MetalFrameSource::is_available().then(Rc::<MetalFrames>::default);
+            // reframe: never the `CAMetalDisplayLink`, but the `CVDisplayLink` that lives as long as
+            // the app. The Metal link is thrown away and made anew each time a window is shown,
+            // covered or activated, and QuartzCore then crashes on a dead one when a display
+            // changes (`+[CADisplayLink notifyDisplayChange:]` reads through null). See REFRAME.md.
+            let metal_frames: Option<Rc<MetalFrames>> = None;
+            let frame_demand = Rc::<FrameDemand>::default();
             let state = Rc::new(Mutex::new(MacWindowState {
                 handle,
                 foreground_executor,
@@ -1123,6 +1135,7 @@ impl MacWindow {
                     Some(metal_frames) => FrameSource::Metal(metal_frames.clone()),
                     None => FrameSource::DisplayLink(None),
                 },
+                frame_demand: frame_demand.clone(),
                 renderer,
                 request_frame_callback: None,
                 event_callback: None,
@@ -1166,7 +1179,7 @@ impl MacWindow {
                 accesskit_adapter: None,
                 sheet_parent: None,
             }));
-            let mut window = Self(state, marker, metal_frames);
+            let mut window = Self(state, marker, metal_frames, frame_demand);
 
             (*native_window)
                 .class()
@@ -2146,6 +2159,8 @@ impl PlatformWindow for MacWindow {
     fn draw(&self, scene: &gpui::Scene) {
         let mut this = self.0.lock();
         this.renderer.draw(scene);
+        // reframe: a window that draws may well do so again.
+        self.3.wake();
     }
 
     // GPUI calls this without waking the frame waker when a window only needs
@@ -2154,10 +2169,20 @@ impl PlatformWindow for MacWindow {
         if let Some(metal_frames) = &self.2 {
             metal_frames.wake();
         }
+        self.3.wake();
     }
 
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
-        let metal_frames = Rc::downgrade(self.2.as_ref()?);
+        let Some(metal_frames) = self.2.as_ref() else {
+            // reframe
+            let demand = Rc::downgrade(&self.3);
+            return Some(Rc::new(move || {
+                if let Some(demand) = demand.upgrade() {
+                    demand.wake();
+                }
+            }));
+        };
+        let metal_frames = Rc::downgrade(metal_frames);
         Some(Rc::new(move || {
             if let Some(metal_frames) = metal_frames.upgrade() {
                 metal_frames.wake();
@@ -3422,12 +3447,15 @@ extern "C" fn step(view: *mut c_void) {
             (None, FrameRequestSource::NativeCallback),
             |(at, source)| (Some(at), source),
         );
+        let demand = lock.frame_demand.clone();
         drop(lock);
+        demand.begin_frame();
         callback(RequestFrameOptions {
             signal_at,
             signal_source,
             ..Default::default()
         });
+        demand.end_frame();
         window_state.lock().request_frame_callback = Some(callback);
     }
 }
