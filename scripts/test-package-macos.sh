@@ -35,13 +35,15 @@ within() {
   done
 }
 gone() { ! kill -0 "$pid" 2> /dev/null; }
+# Looked for anew each time: the socket's name is known only once it is there.
+listening() { test -S "$(echo "$work"/reframe-*.sock)"; }
 
 # None runs yet: nothing to quit.
 if "$reframe" --quit; then echo "FAILED: a reframe ran"; exit 1; fi
 "$reframe" &
 pid=$!
 within 20 grep -qs "reframe starting" "$log"
-within 20 test -S "$(echo "$work"/reframe-*.sock)"
+within 20 listening
 "$reframe"
 within 10 grep -qs "reframe was started again" "$log"
 "$reframe" --quit
